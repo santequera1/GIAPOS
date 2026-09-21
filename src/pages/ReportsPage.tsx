@@ -32,7 +32,7 @@ export const ReportsPage: React.FC = () => {
   const [customTo, setCustomTo] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [selectedInvoice, setSelectedInvoice] = useState<Order | null>(null);
-  const [formatFilter, setFormatFilter] = useState<'all' | '4oz' | '6oz' | 'cono' | 'litro'>('all');
+  const [formatFilter, setFormatFilter] = useState<'all' | 'cups' | '4oz' | '6oz' | 'cono' | 'litro'>('all');
 
   // Helper to categorize format/presentation of an item
   const getFormatKey = (item: { name?: string; size?: string }): '4oz' | '6oz' | 'cono' | 'litro' | 'otros' => {
@@ -131,8 +131,22 @@ export const ReportsPage: React.FC = () => {
       });
     });
 
-    const totalGelatoUnits = res['4oz'].qty + res['6oz'].qty + res['cono'].qty + res['litro'].qty;
-    return { ...res, totalGelatoUnits };
+    const totalCups = res['4oz'].qty + res['6oz'].qty;
+    const totalCupsRevenue = res['4oz'].revenue + res['6oz'].revenue;
+    const totalCupsAndCones = totalCups + res['cono'].qty + res['litro'].qty;
+    const totalCupsAndConesRevenue = totalCupsRevenue + res['cono'].revenue + res['litro'].revenue;
+    const totalAll = totalCupsAndCones + res['otros'].qty;
+    const totalAllRevenue = totalCupsAndConesRevenue + res['otros'].revenue;
+
+    return {
+      ...res,
+      totalCups,
+      totalCupsRevenue,
+      totalCupsAndCones,
+      totalCupsAndConesRevenue,
+      totalAll,
+      totalAllRevenue,
+    };
   }, [filtered]);
 
   // Detailed flavor stats with presentation breakdown and format filter
@@ -148,7 +162,8 @@ export const ReportsPage: React.FC = () => {
       o.items.forEach(i => {
         const fmt = getFormatKey(i);
         // Apply presentation filter if selected
-        if (formatFilter !== 'all' && fmt !== formatFilter) return;
+        if (formatFilter === 'cups' && fmt !== '4oz' && fmt !== '6oz') return;
+        if (formatFilter !== 'all' && formatFilter !== 'cups' && fmt !== formatFilter) return;
 
         const processFlavor = (flavorName: string, portionPrice: number) => {
           if (!counts[flavorName]) {
@@ -586,12 +601,52 @@ export const ReportsPage: React.FC = () => {
                     Cantidades exactas de vasos de 4 oz, 6 oz, conos y litros comercializados (haz clic en una tarjeta para filtrar los sabores abajo)
                   </p>
                 </div>
-                <div className="text-xs font-semibold text-[#364266] bg-[#FAF8EA] px-3 py-1.5 rounded-xl border border-[#C6BF81]/30 self-start sm:self-auto">
-                  Total helados: <strong>{presentationStats.totalCupsAndCones} unidades</strong>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <div className="text-xs font-semibold text-[#364266] bg-[#FAF8EA] px-3 py-1.5 rounded-xl border border-[#C6BF81]/30">
+                    Total Vasos (4 y 6 oz): <strong>{presentationStats.totalCups} unidades</strong>
+                  </div>
+                  <div className="text-xs font-semibold text-gray-600 bg-gray-100 px-3 py-1.5 rounded-xl">
+                    Total helados: <strong>{presentationStats.totalCupsAndCones} unidades</strong>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
+                {/* Total Vasos Físicos (4 oz + 6 oz) */}
+                <div
+                  onClick={() => setFormatFilter(formatFilter === 'cups' ? 'all' : 'cups')}
+                  className={cn(
+                    'p-3.5 rounded-2xl border transition-all cursor-pointer text-left relative overflow-hidden',
+                    formatFilter === 'cups'
+                      ? 'bg-[#364266] text-[#FEF3DE] border-[#364266] shadow-md ring-2 ring-[#364266]/30'
+                      : 'bg-[#FAF8EA]/80 hover:bg-[#FAF8EA] border-[#C6BF81]/40 text-[#242D49]'
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xl">📦</span>
+                    <span className={cn(
+                      'text-[10px] font-bold px-2 py-0.5 rounded-full',
+                      formatFilter === 'cups' ? 'bg-white/20 text-white' : 'bg-[#364266]/10 text-[#364266]'
+                    )}>
+                      Total Vasos
+                    </span>
+                  </div>
+                  <span className={cn('text-[11px] font-medium block', formatFilter === 'cups' ? 'text-gray-300' : 'text-gray-600')}>
+                    Vasos 4 oz + 6 oz
+                  </span>
+                  <span className="text-2xl font-black block mt-0.5">
+                    {presentationStats.totalCups} <span className="text-xs font-normal">vasos</span>
+                  </span>
+                  <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-black/5">
+                    <span className={cn('text-xs font-bold', formatFilter === 'cups' ? 'text-emerald-300' : 'text-emerald-700')}>
+                      {formatPrice(presentationStats.totalCupsRevenue)}
+                    </span>
+                    <span className={cn('text-[10px]', formatFilter === 'cups' ? 'text-gray-300' : 'text-gray-500')}>
+                      {presentationStats.totalCupsAndCones > 0 ? `${Math.round((presentationStats.totalCups / presentationStats.totalCupsAndCones) * 100)}%` : '0%'}
+                    </span>
+                  </div>
+                </div>
+
                 {/* Vaso 4 oz */}
                 <div
                   onClick={() => setFormatFilter(formatFilter === '4oz' ? 'all' : '4oz')}
@@ -733,7 +788,7 @@ export const ReportsPage: React.FC = () => {
                 </div>
 
                 {/* Bebidas & Otros */}
-                <div className="p-3.5 rounded-2xl border border-gray-200 bg-gray-50/80 text-[#242D49] text-left col-span-2 sm:col-span-1">
+                <div className="p-3.5 rounded-2xl border border-gray-200 bg-gray-50/80 text-[#242D49] text-left">
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xl">☕</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200/80 text-gray-700">
@@ -765,6 +820,8 @@ export const ReportsPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   {formatFilter === 'all'
                     ? 'Mostrando ranking general (todas las presentaciones combinadas)'
+                    : formatFilter === 'cups'
+                    ? 'Filtrado por: Todos los Vasos (4 oz y 6 oz combinados)'
                     : `Filtrado por: ${
                         formatFilter === '4oz'
                           ? 'Solo Vaso 4 oz'
@@ -781,6 +838,7 @@ export const ReportsPage: React.FC = () => {
               <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
                 {[
                   { id: 'all', label: 'Todos' },
+                  { id: 'cups', label: 'Todos los Vasos' },
                   { id: '4oz', label: 'Vaso 4 oz' },
                   { id: '6oz', label: 'Vaso 6 oz' },
                   { id: 'cono', label: 'Conos' },
@@ -828,7 +886,7 @@ export const ReportsPage: React.FC = () => {
                                 <span>Porciones vendidas:</span>
                                 <strong className="text-white text-sm">{item.qty}</strong>
                               </div>
-                              {formatFilter === 'all' && item.breakdown && (
+                              {(formatFilter === 'all' || formatFilter === 'cups') && item.breakdown && (
                                 <div className="pt-2 mt-2 border-t border-gray-600/60 space-y-1 text-[11px] text-gray-300">
                                   <span className="font-bold text-[#C6BF81] block">Desglose por envase:</span>
                                   {item.breakdown['4oz'] > 0 && (

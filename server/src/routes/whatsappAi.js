@@ -122,6 +122,10 @@ router.get('/sales/summary', (req, res) => {
     }
   });
 
+  const totalCups = presentations.vaso4oz.qty + presentations.vaso6oz.qty;
+  const totalCupsRevenue = presentations.vaso4oz.revenue + presentations.vaso6oz.revenue;
+  const totalHelados = totalCups + presentations.cono.qty + presentations.litro.qty;
+
   // Preformatted WhatsApp message
   let whatsappText = `📊 *REPORTE DE VENTAS — GIA GELATERÍA*\n`;
   whatsappText += `📅 *Período:* ${periodLabel}\n\n`;
@@ -129,12 +133,14 @@ router.get('/sales/summary', (req, res) => {
   whatsappText += `🧾 *Comprobantes:* ${totalOrders} pedidos\n`;
   whatsappText += `🎯 *Ticket Promedio:* ${formatCOP(avgTicket)}\n\n`;
 
-  whatsappText += `🍨 *Presentaciones Vendidas:*\n`;
-  whatsappText += `• Vasos 4 oz: *${presentations.vaso4oz.qty} uds.* (${formatCOP(presentations.vaso4oz.revenue)})\n`;
-  whatsappText += `• Vasos 6 oz: *${presentations.vaso6oz.qty} uds.* (${formatCOP(presentations.vaso6oz.revenue)})\n`;
-  if (presentations.cono.qty > 0) whatsappText += `• Conos: *${presentations.cono.qty} uds.* (${formatCOP(presentations.cono.revenue)})\n`;
-  if (presentations.litro.qty > 0) whatsappText += `• Litro Familiar: *${presentations.litro.qty} uds.* (${formatCOP(presentations.litro.revenue)})\n`;
-  if (presentations.otros.qty > 0) whatsappText += `• Bebidas & Otros: *${presentations.otros.qty} uds.* (${formatCOP(presentations.otros.revenue)})\n`;
+  whatsappText += `🍨 *Envases y Presentaciones:*\n`;
+  whatsappText += `• 📦 *Total Vasos (4oz + 6oz):* *${totalCups} vasos* (${formatCOP(totalCupsRevenue)})\n`;
+  whatsappText += `  ├ Vasos 4 oz: *${presentations.vaso4oz.qty} uds.* (${formatCOP(presentations.vaso4oz.revenue)})\n`;
+  whatsappText += `  └ Vasos 6 oz: *${presentations.vaso6oz.qty} uds.* (${formatCOP(presentations.vaso6oz.revenue)})\n`;
+  if (presentations.cono.qty > 0) whatsappText += `• 🍦 Conos: *${presentations.cono.qty} uds.* (${formatCOP(presentations.cono.revenue)})\n`;
+  if (presentations.litro.qty > 0) whatsappText += `• 🧊 Litro Familiar: *${presentations.litro.qty} uds.* (${formatCOP(presentations.litro.revenue)})\n`;
+  if (presentations.otros.qty > 0) whatsappText += `• ☕ Bebidas & Otros: *${presentations.otros.qty} uds.* (${formatCOP(presentations.otros.revenue)})\n`;
+  whatsappText += `• 🍧 Total Helados: *${totalHelados} uds.*\n`;
 
   whatsappText += `\n💳 *Métodos de Pago:*\n`;
   whatsappText += `• Efectivo: ${formatCOP(summary.cashTotal)}\n`;
@@ -156,6 +162,9 @@ router.get('/sales/summary', (req, res) => {
       totalRevenue,
       totalOrders,
       avgTicket,
+      totalCups,
+      totalCupsRevenue,
+      totalHelados,
       presentations,
       paymentBreakdown: {
         cash: summary.cashTotal,
