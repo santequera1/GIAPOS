@@ -72,6 +72,7 @@ router.get('/sales/summary', (req, res) => {
   const avgTicket = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
 
   // Top products/flavors in period
+  // Top products/flavors in period
   const topItems = db.prepare(`
     SELECT oi.name, oi.flavors, SUM(oi.quantity) as qty, SUM(oi.price * oi.quantity) as revenue
     FROM order_items oi
@@ -82,19 +83,66 @@ router.get('/sales/summary', (req, res) => {
     LIMIT 3
   `).all();
 
+  // Presentations / Containers breakdown
+  const itemsRows = db.prepare(`
+    SELECT oi.name, oi.size, oi.quantity, oi.price
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    WHERE o.status != 'cancelled' AND ${dateFilter}
+  `).all();
+
+  const presentations = {
+    vaso4oz: { name: 'Vaso 4 oz', qty: 0, revenue: 0 },
+    vaso6oz: { name: 'Vaso 6 oz', qty: 0, revenue: 0 },
+    cono: { name: 'Conos', qty: 0, revenue: 0 },
+    litro: { name: 'Litro Familiar', qty: 0, revenue: 0 },
+    otros: { name: 'Bebidas & Otros', qty: 0, revenue: 0 },
+  };
+
+  itemsRows.forEach(it => {
+    const n = (it.name || '').toLowerCase();
+    const s = (it.size || '').toLowerCase();
+    const rev = it.price * it.quantity;
+
+    if (n.includes('4 oz') || s.includes('4 oz') || s.includes('pequeño') || s.includes('pequeno')) {
+      presentations.vaso4oz.qty += it.quantity;
+      presentations.vaso4oz.revenue += rev;
+    } else if (n.includes('6 oz') || s.includes('6 oz') || s.includes('grande')) {
+      presentations.vaso6oz.qty += it.quantity;
+      presentations.vaso6oz.revenue += rev;
+    } else if (n.includes('cono') || s.includes('cono')) {
+      presentations.cono.qty += it.quantity;
+      presentations.cono.revenue += rev;
+    } else if (n.includes('litro') || s.includes('litro') || s.includes('1000 ml')) {
+      presentations.litro.qty += it.quantity;
+      presentations.litro.revenue += rev;
+    } else {
+      presentations.otros.qty += it.quantity;
+      presentations.otros.revenue += rev;
+    }
+  });
+
   // Preformatted WhatsApp message
   let whatsappText = `📊 *REPORTE DE VENTAS — GIA GELATERÍA*\n`;
   whatsappText += `📅 *Período:* ${periodLabel}\n\n`;
   whatsappText += `💰 *Total Ventas:* ${formatCOP(totalRevenue)}\n`;
   whatsappText += `🧾 *Comprobantes:* ${totalOrders} pedidos\n`;
   whatsappText += `🎯 *Ticket Promedio:* ${formatCOP(avgTicket)}\n\n`;
-  whatsappText += `💳 *Métodos de Pago:*\n`;
+
+  whatsappText += `🍨 *Presentaciones Vendidas:*\n`;
+  whatsappText += `• Vasos 4 oz: *${presentations.vaso4oz.qty} uds.* (${formatCOP(presentations.vaso4oz.revenue)})\n`;
+  whatsappText += `• Vasos 6 oz: *${presentations.vaso6oz.qty} uds.* (${formatCOP(presentations.vaso6oz.revenue)})\n`;
+  if (presentations.cono.qty > 0) whatsappText += `• Conos: *${presentations.cono.qty} uds.* (${formatCOP(presentations.cono.revenue)})\n`;
+  if (presentations.litro.qty > 0) whatsappText += `• Litro Familiar: *${presentations.litro.qty} uds.* (${formatCOP(presentations.litro.revenue)})\n`;
+  if (presentations.otros.qty > 0) whatsappText += `• Bebidas & Otros: *${presentations.otros.qty} uds.* (${formatCOP(presentations.otros.revenue)})\n`;
+
+  whatsappText += `\n💳 *Métodos de Pago:*\n`;
   whatsappText += `• Efectivo: ${formatCOP(summary.cashTotal)}\n`;
   whatsappText += `• Tarjetas: ${formatCOP(summary.cardsTotal)}\n`;
   whatsappText += `• QR / Bancolombia: ${formatCOP(summary.transferTotal)}\n`;
 
   if (topItems.length > 0) {
-    whatsappText += `\n🍨 *Lo más vendido:*\n`;
+    whatsappText += `\n🍨 *Sabores / Productos Top:*\n`;
     topItems.forEach((it, idx) => {
       whatsappText += `${idx + 1}. *${it.name}* (${it.qty} uds.) — ${formatCOP(it.revenue)}\n`;
     });
@@ -108,6 +156,7 @@ router.get('/sales/summary', (req, res) => {
       totalRevenue,
       totalOrders,
       avgTicket,
+      presentations,
       paymentBreakdown: {
         cash: summary.cashTotal,
         cards: summary.cardsTotal,
