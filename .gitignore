@@ -27,3 +27,13 @@ server/data.db-wal
 *.njsproj
 *.sln
 *.sw?
+
+# Environment & Private/Confidential Credentials (STRICTLY LOCAL)
+.env
+.env.local
+.env.*.local
+*.local
+*PRIVADO*.md
+*CREDENTIALS*.md
+ACCESO_SERVIDOR_Y_DESPLIEGUE_PRIVADO.md
+
