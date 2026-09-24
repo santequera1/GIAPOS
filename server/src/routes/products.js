@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
     sql += ' AND name LIKE ?';
     params.push(`%${search}%`);
   }
-  sql += ' ORDER BY category_id, sort_order ASC, id ASC';
+  sql += ' ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END, sort_order ASC, category_id ASC, id ASC';
 
   const rows = getDb().prepare(sql).all(...params);
   res.json(rows.map(r => ({

@@ -109,7 +109,15 @@ const NewOrderPage = () => {
     let list = products.filter(p => p.available);
     if (selectedCategory) list = list.filter(p => p.categoryId === selectedCategory);
     if (searchQuery) list = list.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
-    return list;
+    return list.sort((a, b) => {
+      const orderA = a.sortOrder ?? (a as any).sort_order ?? 0;
+      const orderB = b.sortOrder ?? (b as any).sort_order ?? 0;
+      if (orderA !== orderB) return orderA - orderB;
+      const catA = Number(a.categoryId || (a as any).category_id);
+      const catB = Number(b.categoryId || (b as any).category_id);
+      if (catA !== catB) return catA - catB;
+      return a.id - b.id;
+    });
   }, [products, selectedCategory, searchQuery]);
 
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);

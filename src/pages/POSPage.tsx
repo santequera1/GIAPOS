@@ -329,7 +329,7 @@ export const POSPage: React.FC = () => {
       return true;
     });
 
-    // Respect custom sortOrder: Queso y Bocadillo in first view, Vainilla at the very end
+    // Respect custom sortOrder: First row (Pistacho #1, Chocolate #2, Coco y Almendra #3, Stracciatella #4), Vainilla at the very end (#99)
     return list.sort((a, b) => {
       const orderA = a.sortOrder ?? (a as any).sort_order ?? 0;
       const orderB = b.sortOrder ?? (b as any).sort_order ?? 0;

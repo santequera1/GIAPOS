@@ -392,19 +392,19 @@ function migrateSchema() {
       db.prepare("UPDATE products SET image = '/images/products/vaso-pequeno.webp', available = 1 WHERE id = ?").run(cafeProd.id);
     }
 
-    // 7. Order Flavors: Queso y Bocadillo at first sight (top), Vainilla to the very end
+    // 7. Order Flavors: First row (Pistacho, Chocolate, Coco y Almendra, Stracciatella)
     db.prepare("UPDATE products SET sort_order = 1 WHERE name = 'Pistacho'").run();
     db.prepare("UPDATE products SET sort_order = 2 WHERE name = 'Chocolate'").run();
-    db.prepare("UPDATE products SET sort_order = 3 WHERE name LIKE '%Queso%Bocadillo%'").run();
+    db.prepare("UPDATE products SET sort_order = 3 WHERE name LIKE '%Coco%Almendra%' OR name = 'Coco'").run();
     db.prepare("UPDATE products SET sort_order = 4 WHERE name = 'Stracciatella'").run();
-    db.prepare("UPDATE products SET sort_order = 5 WHERE name = 'Avellana'").run();
+    db.prepare("UPDATE products SET sort_order = 5 WHERE name LIKE '%Queso%Bocadillo%'").run();
+    db.prepare("UPDATE products SET sort_order = 6 WHERE name = 'Avellana'").run();
     db.prepare("UPDATE products SET sort_order = 10 WHERE name = 'Corozo'").run();
     db.prepare("UPDATE products SET sort_order = 11 WHERE name = 'Maracuyá'").run();
     db.prepare("UPDATE products SET sort_order = 12 WHERE name = 'Maracuyá y Corozo'").run();
     db.prepare("UPDATE products SET sort_order = 13 WHERE name = 'Yogurt con Amarenas'").run();
     db.prepare("UPDATE products SET sort_order = 20 WHERE name = 'Milo'").run();
     db.prepare("UPDATE products SET sort_order = 21 WHERE name LIKE '%Pistacho%Sin Az%'").run();
-    db.prepare("UPDATE products SET sort_order = 22 WHERE name LIKE '%Coco%Almendra%'").run();
     db.prepare("UPDATE products SET sort_order = 99 WHERE name = 'Vainilla'").run();
 
     // Auto-migrate any legacy .png product image paths to .webp
