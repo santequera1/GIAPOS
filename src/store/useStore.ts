@@ -47,6 +47,7 @@ export interface Product {
   color_bg?: string;
   color_accent?: string;
   featured?: boolean;
+  sortOrder?: number;
 }
 
 export interface Customer {

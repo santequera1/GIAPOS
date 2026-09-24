@@ -17,7 +17,7 @@ const ProductsPage = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [formData, setFormData] = useState({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sizes: [] as { name: string; price: number }[] });
+  const [formData, setFormData] = useState({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sortOrder: 0, sizes: [] as { name: string; price: number }[] });
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [mediaTarget, setMediaTarget] = useState<{ mode: 'form' | 'product'; id?: number; name?: string; currentImage?: string } | null>(null);
 
@@ -29,13 +29,13 @@ const ProductsPage = () => {
 
   const openEdit = (id: number) => {
     const p = products.find(pr => pr.id === id)!;
-    setFormData({ name: p.name, description: p.description || '', price: String(p.price), categoryId: p.categoryId, image: p.image || '', available: p.available, sizes: p.sizes ? [...p.sizes] : [] });
+    setFormData({ name: p.name, description: p.description || '', price: String(p.price), categoryId: p.categoryId, image: p.image || '', available: p.available, sortOrder: p.sortOrder ?? (p as any).sort_order ?? 0, sizes: p.sizes ? [...p.sizes] : [] });
     setEditingId(id);
     setShowForm(true);
   };
 
   const handleSave = () => {
-    const data: any = { name: formData.name, description: formData.description, price: Number(formData.price), categoryId: formData.categoryId, image: formData.image, available: formData.available };
+    const data: any = { name: formData.name, description: formData.description, price: Number(formData.price), categoryId: formData.categoryId, image: formData.image, available: formData.available, sortOrder: Number(formData.sortOrder) || 0 };
     data.sizes = formData.sizes.length > 0 ? formData.sizes : null;
     if (editingId) {
       updateProduct(editingId, data);
@@ -44,7 +44,7 @@ const ProductsPage = () => {
     }
     setShowForm(false);
     setEditingId(null);
-    setFormData({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sizes: [] });
+    setFormData({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sortOrder: 0, sizes: [] });
   };
 
   const addSize = () => {
@@ -92,7 +92,7 @@ const ProductsPage = () => {
           <span className="hidden sm:inline">Galería de Fotos</span>
         </button>
         <button
-          onClick={() => { setEditingId(null); setFormData({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sizes: [] }); setShowForm(true); }}
+          onClick={() => { setEditingId(null); setFormData({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sortOrder: 0, sizes: [] }); setShowForm(true); }}
           className="h-10 px-4 rounded-xl bg-[#364266] text-[#FEF3DE] hover:bg-[#242D49] text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all shrink-0"
         >
           <Plus size={16} /> Agregar Producto
@@ -332,12 +332,26 @@ const ProductsPage = () => {
                     </div>
                   )}
                 </div>
-                <div>
-                  <label className="font-bold text-[#364266] mb-1 block">Categoría</label>
-                  <select value={formData.categoryId} onChange={e => setFormData({ ...formData, categoryId: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#364266] bg-white">
-                    {categories.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
-                  </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="font-bold text-[#364266] mb-1 block">Categoría</label>
+                    <select value={formData.categoryId} onChange={e => setFormData({ ...formData, categoryId: Number(e.target.value) })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-[#364266] bg-white">
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#364266] mb-1 block" title="Menor número aparece de primero en la lista (ej: 1 arriba, 99 al final)">
+                      Orden (Prioridad)
+                    </label>
+                    <input
+                      type="number"
+                      value={formData.sortOrder}
+                      onChange={e => setFormData({ ...formData, sortOrder: Number(e.target.value) })}
+                      placeholder="0"
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-[#364266]"
+                    />
+                  </div>
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">

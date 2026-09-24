@@ -6,7 +6,7 @@ const router = Router();
 
 router.get('/', (req, res) => {
   const { category, search } = req.query;
-  let sql = 'SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent FROM products WHERE 1=1';
+  let sql = 'SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder FROM products WHERE 1=1';
   const params = [];
 
   if (category) {
@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
     sql += ' AND name LIKE ?';
     params.push(`%${search}%`);
   }
-  sql += ' ORDER BY category_id, id';
+  sql += ' ORDER BY category_id, sort_order ASC, id ASC';
 
   const rows = getDb().prepare(sql).all(...params);
   res.json(rows.map(r => ({
@@ -28,20 +28,20 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', requireRole('admin', 'cashier'), (req, res) => {
-  const { name, categoryId, price, available = true, image = null, description = null, sizes = null } = req.body;
+  const { name, categoryId, price, available = true, image = null, description = null, sizes = null, sortOrder = 0 } = req.body;
   if (!name || !categoryId || price == null) {
     return res.status(400).json({ error: 'Campos requeridos: name, categoryId, price' });
   }
   const sizesJson = sizes ? JSON.stringify(sizes) : null;
   const result = getDb().prepare(
-    'INSERT INTO products (name, category_id, price, available, image, description, sizes) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(name, categoryId, price, available ? 1 : 0, image, description, sizesJson);
+    'INSERT INTO products (name, category_id, price, available, image, description, sizes, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(name, categoryId, price, available ? 1 : 0, image, description, sizesJson, sortOrder || 0);
 
-  res.status(201).json({ id: result.lastInsertRowid, name, categoryId, price, available, image, description, sizes });
+  res.status(201).json({ id: result.lastInsertRowid, name, categoryId, price, available, image, description, sizes, sortOrder });
 });
 
 router.put('/:id', requireRole('admin', 'cashier'), (req, res) => {
-  const { name, categoryId, price, available, image, description, sizes } = req.body;
+  const { name, categoryId, price, available, image, description, sizes, sortOrder } = req.body;
   const db = getDb();
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Producto no encontrado' });
@@ -55,11 +55,12 @@ router.put('/:id', requireRole('admin', 'cashier'), (req, res) => {
       available = COALESCE(?, available),
       image = COALESCE(?, image),
       description = COALESCE(?, description),
-      sizes = COALESCE(?, sizes)
+      sizes = COALESCE(?, sizes),
+      sort_order = COALESCE(?, sort_order)
     WHERE id = ?
-  `).run(name, categoryId, price, available != null ? (available ? 1 : 0) : null, image, description, sizesJson !== undefined ? sizesJson : null, req.params.id);
+  `).run(name, categoryId, price, available != null ? (available ? 1 : 0) : null, image, description, sizesJson !== undefined ? sizesJson : null, sortOrder !== undefined ? sortOrder : null, req.params.id);
 
-  const updated = db.prepare('SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent FROM products WHERE id = ?').get(req.params.id);
+  const updated = db.prepare('SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder FROM products WHERE id = ?').get(req.params.id);
   res.json({ ...updated, available: !!updated.available, sizes: updated.sizes ? JSON.parse(updated.sizes) : null });
 });
 

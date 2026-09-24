@@ -316,7 +316,7 @@ export const POSPage: React.FC = () => {
 
   // Products filtering
   const gelatoFlavors = useMemo(() => {
-    return products.filter(p => {
+    const list = products.filter(p => {
       const catId = Number(p.categoryId || (p as any).category_id);
       const isGelatoCat = catId === 1 || catId === 2 || catId === 3;
       if (!isGelatoCat) return false;
@@ -327,6 +327,17 @@ export const POSPage: React.FC = () => {
         );
       }
       return true;
+    });
+
+    // Respect custom sortOrder: Queso y Bocadillo in first view, Vainilla at the very end
+    return list.sort((a, b) => {
+      const orderA = a.sortOrder ?? (a as any).sort_order ?? 0;
+      const orderB = b.sortOrder ?? (b as any).sort_order ?? 0;
+      if (orderA !== orderB) return orderA - orderB;
+      const catA = Number(a.categoryId || (a as any).category_id);
+      const catB = Number(b.categoryId || (b as any).category_id);
+      if (catA !== catB) return catA - catB;
+      return a.id - b.id;
     });
   }, [products, searchQuery]);
 

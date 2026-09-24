@@ -46,7 +46,8 @@ function initSchema() {
       sizes TEXT,
       color_bg TEXT,
       color_accent TEXT,
-      featured INTEGER DEFAULT 0
+      featured INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS customers (
@@ -257,6 +258,7 @@ function migrateSchema() {
   addCol('products', 'color_accent', "TEXT");
   addCol('products', 'featured', "INTEGER DEFAULT 0");
   addCol('products', 'sizes', "TEXT");
+  addCol('products', 'sort_order', "INTEGER DEFAULT 0");
 
   addCol('customers', 'document_id', "TEXT DEFAULT '222222222222'");
   addCol('customers', 'email', "TEXT DEFAULT ''");
@@ -295,22 +297,22 @@ function migrateSchema() {
     const quesoBocadillo = db.prepare("SELECT id FROM products WHERE name LIKE '%Queso%Bocadillo%' OR name LIKE '%Bocadillo%Queso%'").get();
     if (!quesoBocadillo) {
       db.prepare(`
-        INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured)
-        VALUES ('Queso y Bocadillo', 1, 15000, 1, '/images/products/queso-bocadillo.webp', 'Gelato de queso campesino artesanal con dulce de bocadillo veleño', ?, '#FFF0EB', '#B9382F', 1)
+        INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured, sort_order)
+        VALUES ('Queso y Bocadillo', 1, 15000, 1, '/images/products/queso-bocadillo.webp', 'Gelato de queso campesino artesanal con dulce de bocadillo veleño', ?, '#FFF0EB', '#B9382F', 1, 3)
       `).run(gelatoSizesStd);
     } else {
-      db.prepare("UPDATE products SET name = 'Queso y Bocadillo', price = 15000, sizes = ?, color_bg = '#FFF0EB', color_accent = '#B9382F', available = 1 WHERE id = ?").run(gelatoSizesStd, quesoBocadillo.id);
+      db.prepare("UPDATE products SET name = 'Queso y Bocadillo', price = 15000, sizes = ?, color_bg = '#FFF0EB', color_accent = '#B9382F', available = 1, sort_order = 3 WHERE id = ?").run(gelatoSizesStd, quesoBocadillo.id);
     }
 
     // 3. Ensure Pistacho Sin Azúcar (SA) - $17.000 / $23.000 / $75.000
     const pistachoSA = db.prepare("SELECT id FROM products WHERE name LIKE '%Pistacho%Sin Az%' OR name LIKE '%SA Pistacho%' OR name LIKE '%Pistacho SA%'").get();
     if (!pistachoSA) {
       db.prepare(`
-        INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured)
-        VALUES ('Pistacho Sin Azúcar', 3, 17000, 1, '/images/products/pistacho-sin-azucar.webp', 'Auténtico pistacho italiano 100% puro sin azúcar añadida (SA)', ?, '#EAF2E8', '#4E7A4A', 1)
+        INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured, sort_order)
+        VALUES ('Pistacho Sin Azúcar', 3, 17000, 1, '/images/products/pistacho-sin-azucar.webp', 'Auténtico pistacho italiano 100% puro sin azúcar añadida (SA)', ?, '#EAF2E8', '#4E7A4A', 1, 21)
       `).run(gelatoSizesSA);
     } else {
-      db.prepare("UPDATE products SET name = 'Pistacho Sin Azúcar', price = 17000, sizes = ?, image = '/images/products/pistacho-sin-azucar.webp', available = 1 WHERE id = ?").run(gelatoSizesSA, pistachoSA.id);
+      db.prepare("UPDATE products SET name = 'Pistacho Sin Azúcar', price = 17000, sizes = ?, image = '/images/products/pistacho-sin-azucar.webp', available = 1, sort_order = 21 WHERE id = ?").run(gelatoSizesSA, pistachoSA.id);
     }
 
     // 4. Ensure Affogatos (Cat 6)
@@ -334,7 +336,7 @@ function migrateSchema() {
       db.prepare("UPDATE products SET name = 'Affogato Pistacho Sin Azúcar', price = 22000, image = '/images/products/affogato.webp', available = 1 WHERE id = ?").run(affogatoPistachoSA.id);
     }
 
-    // 5. Ensure EXACT Toppings & Adicionales (Cat 5): Conos, Salsa de Chocolate, Salsa de Pistacho, Tote Bag GIA
+    // 5. Ensure EXACT Toppings & Adicionales (Cat 5): Conos, Salsa de Chocolate, Salsa de Pistacho, Tote Bag GIA, Gorra GIA
     const conoProd = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Cono%'").get();
     if (!conoProd) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Conos', 5, 2500, 1, '/images/products/cono.webp', 'Cono waffle crocante adicional')").run();
@@ -360,10 +362,18 @@ function migrateSchema() {
     if (!toteBag) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Tote Bag GIA', 5, 25000, 1, '/images/products/tote-bag.webp', 'Bolsa ecológica conmemorativa Gia')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Tote Bag GIA', price = 25000, available = 1 WHERE id = ?").run(toteBag.id);
+      db.prepare("UPDATE products SET name = 'Tote Bag GIA', price = 25000, image = '/images/products/tote-bag.webp', available = 1 WHERE id = ?").run(toteBag.id);
     }
 
-    // 6. Ensure EXACT Bebidas (Cat 4): Agua Cristal, Café
+    // Gorra GIA ($70.000 COP) en Toppings / Merchandising
+    const gorraProd = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Gorra%'").get();
+    if (!gorraProd) {
+      db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Gorra GIA', 5, 70000, 1, '/images/products/gorra.webp', 'Gorra oficial bordada Gia Gelatería')").run();
+    } else {
+      db.prepare("UPDATE products SET name = 'Gorra GIA', price = 70000, image = '/images/products/gorra.webp', available = 1 WHERE id = ?").run(gorraProd.id);
+    }
+
+    // 6. Ensure EXACT Bebidas (Cat 4): Agua Cristal, Café ($7000)
     const aguaProd = db.prepare("SELECT id FROM products WHERE category_id = 4 AND (name LIKE '%Agua%' OR name LIKE '%Cristal%' OR name LIKE '%Hatsu%')").get();
     if (!aguaProd) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Agua Cristal', 4, 6000, 1, '/images/products/agua.webp', 'Botella de agua purificada Cristal')").run();
@@ -371,12 +381,31 @@ function migrateSchema() {
       db.prepare("UPDATE products SET name = 'Agua Cristal', price = 6000, image = '/images/products/agua.webp', available = 1 WHERE id = ?").run(aguaProd.id);
     }
 
-    const cafeProd = db.prepare("SELECT id FROM products WHERE category_id = 4 AND name LIKE '%Café%'").get();
+    const cafeProd = db.prepare("SELECT id, price FROM products WHERE category_id = 4 AND name LIKE '%Café%'").get();
     if (!cafeProd) {
-      db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Café', 4, 5000, 1, '/images/products/vaso-pequeno.webp', 'Café colombiano de especialidad')").run();
+      db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Café', 4, 7000, 1, '/images/products/vaso-pequeno.webp', 'Café colombiano de especialidad')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Café', price = 5000, image = '/images/products/vaso-pequeno.webp', available = 1 WHERE id = ?").run(cafeProd.id);
+      // Set to 7000 if it was at 5000, without overriding custom prices set by the user
+      if (cafeProd.price === 5000) {
+        db.prepare("UPDATE products SET price = 7000 WHERE id = ?").run(cafeProd.id);
+      }
+      db.prepare("UPDATE products SET image = '/images/products/vaso-pequeno.webp', available = 1 WHERE id = ?").run(cafeProd.id);
     }
+
+    // 7. Order Flavors: Queso y Bocadillo at first sight (top), Vainilla to the very end
+    db.prepare("UPDATE products SET sort_order = 1 WHERE name = 'Pistacho'").run();
+    db.prepare("UPDATE products SET sort_order = 2 WHERE name = 'Chocolate'").run();
+    db.prepare("UPDATE products SET sort_order = 3 WHERE name LIKE '%Queso%Bocadillo%'").run();
+    db.prepare("UPDATE products SET sort_order = 4 WHERE name = 'Stracciatella'").run();
+    db.prepare("UPDATE products SET sort_order = 5 WHERE name = 'Avellana'").run();
+    db.prepare("UPDATE products SET sort_order = 10 WHERE name = 'Corozo'").run();
+    db.prepare("UPDATE products SET sort_order = 11 WHERE name = 'Maracuyá'").run();
+    db.prepare("UPDATE products SET sort_order = 12 WHERE name = 'Maracuyá y Corozo'").run();
+    db.prepare("UPDATE products SET sort_order = 13 WHERE name = 'Yogurt con Amarenas'").run();
+    db.prepare("UPDATE products SET sort_order = 20 WHERE name = 'Milo'").run();
+    db.prepare("UPDATE products SET sort_order = 21 WHERE name LIKE '%Pistacho%Sin Az%'").run();
+    db.prepare("UPDATE products SET sort_order = 22 WHERE name LIKE '%Coco%Almendra%'").run();
+    db.prepare("UPDATE products SET sort_order = 99 WHERE name = 'Vainilla'").run();
 
     // Auto-migrate any legacy .png product image paths to .webp
     db.prepare("UPDATE products SET image = REPLACE(image, '.png', '.webp') WHERE image LIKE '%.png'").run();
@@ -446,7 +475,9 @@ function seedIfEmpty() {
     // ACOMPAÑAMIENTOS (cat 5)
     [17, 'Cono Waffle Crocante',5,  2500, null, 'Cono artesanal recién horneado', null, null, null, 0],
     [18, 'Topping de Pistacho', 5,  3000, null, 'Pistacho picado tostado', null, null, null, 0],
-    [19, 'Salsa de Chocolate',  5,  2000, null, 'Salsa tibia de cacao artesanal', null, null, null, 0],
+    [19, 'Salsa de Chocolate',  5,  4000, '/images/products/salsa-chocolate.webp', 'Salsa tibia de cacao artesanal', null, null, null, 0],
+    [20, 'Tote Bag GIA',        5, 25000, '/images/products/tote-bag.webp', 'Bolsa ecológica conmemorativa Gia', null, null, null, 0],
+    [21, 'Gorra GIA',           5, 70000, '/images/products/gorra.webp', 'Gorra oficial bordada Gia Gelatería', null, null, null, 0],
   ];
 
   for (const p of prods) insertProd.run(...p);
