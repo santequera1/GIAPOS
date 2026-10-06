@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ShoppingCart,
   Plus,
@@ -38,18 +38,19 @@ export interface GelatoFormat {
   container: 'Vaso' | 'Cono' | 'Familiar';
   capacity: string;
   scoops: number;
+  sizeKey: 'small' | 'large' | 'litro';
   price: number;
   desc: string;
   emoji: string;
   image: string;
 }
 
-const GELATO_FORMATS: GelatoFormat[] = [
-  { id: 'vaso_pequeno', name: 'Vaso 4 oz',   container: 'Vaso',     capacity: '4 oz',   scoops: 1, price: 15000, desc: '1 sabor (4 oz)',      emoji: '🍨', image: '/images/products/vaso-pequeno.webp' },
-  { id: 'vaso_grande',  name: 'Vaso 6 oz',   container: 'Vaso',     capacity: '6 oz',   scoops: 2, price: 21000, desc: '2 sabores (6 oz)',     emoji: '🍨', image: '/images/products/vaso-6oz.webp' },
-  { id: 'cono_pequeno', name: 'Cono 1 Sabor', container: 'Cono',    capacity: 'Cono',   scoops: 1, price: 15000, desc: '1 sabor en cono',      emoji: '🍦', image: '/images/products/cono-pequeno.webp' },
-  { id: 'cono_grande',  name: 'Cono 2 Sabores', container: 'Cono',  capacity: 'Cono',   scoops: 2, price: 21000, desc: '2 sabores en cono',    emoji: '🍦', image: '/images/products/cono-grande.webp' },
-  { id: 'litro',        name: 'Litro Familiar', container: 'Familiar', capacity: '1000 ml', scoops: 2, price: 70000, desc: '2 sabores (familiar)', emoji: '🧊', image: '/images/products/helado-litro.webp' },
+const GELATO_FORMAT_DEFS: Omit<GelatoFormat, 'price'>[] = [
+  { id: 'vaso_pequeno', name: 'Vaso 4 oz',   container: 'Vaso',     capacity: '4 oz',   scoops: 1, sizeKey: 'small', desc: '1 sabor (4 oz)',      emoji: '🍨', image: '/images/products/vaso-pequeno.webp' },
+  { id: 'vaso_grande',  name: 'Vaso 6 oz',   container: 'Vaso',     capacity: '6 oz',   scoops: 2, sizeKey: 'large', desc: '2 sabores (6 oz)',     emoji: '🍨', image: '/images/products/vaso-6oz.webp' },
+  { id: 'cono_pequeno', name: 'Cono 1 Sabor', container: 'Cono',    capacity: 'Cono',   scoops: 1, sizeKey: 'small', desc: '1 sabor en cono',      emoji: '🍦', image: '/images/products/cono-pequeno.webp' },
+  { id: 'cono_grande',  name: 'Cono 2 Sabores', container: 'Cono',  capacity: 'Cono',   scoops: 2, sizeKey: 'large', desc: '2 sabores en cono',    emoji: '🍦', image: '/images/products/cono-grande.webp' },
+  { id: 'litro',        name: 'Litro Familiar', container: 'Familiar', capacity: '1000 ml', scoops: 2, sizeKey: 'litro', desc: '2 sabores (familiar)', emoji: '🧊', image: '/images/products/helado-litro.webp' },
 ];
 
 const QUICK_CASH_AMOUNTS = [15000, 20000, 21000, 50000, 100000];
@@ -268,7 +269,66 @@ export const POSPage: React.FC = () => {
 
   // POS State
   const [catalogTab, setCatalogTab] = useState<'gelato' | number | 'custom'>('gelato');
-  const [selectedFormat, setSelectedFormat] = useState<GelatoFormat>(GELATO_FORMATS[0]);
+
+  // Helper to extract a price from any product given its sizeKey
+  const getProductPriceForSize = useCallback((prod: Product | undefined, sizeKey: 'small' | 'large' | 'litro', defaultFallback: number) => {
+    if (!prod) return defaultFallback;
+    if (prod.sizes && Array.isArray(prod.sizes) && prod.sizes.length > 0) {
+      if (sizeKey === 'small') {
+        const sz = prod.sizes.find(s => /peque/i.test(s.name) || /1/i.test(s.name));
+        if (sz?.price) return sz.price;
+      } else if (sizeKey === 'large') {
+        const sz = prod.sizes.find(s => /gran/i.test(s.name) || /2/i.test(s.name));
+        if (sz?.price) return sz.price;
+      } else if (sizeKey === 'litro') {
+        const sz = prod.sizes.find(s => /litro/i.test(s.name) || /1000/i.test(s.name) || /familiar/i.test(s.name));
+        if (sz?.price) return sz.price;
+      }
+    }
+    if (sizeKey === 'small') return prod.price || defaultFallback;
+    return defaultFallback;
+  }, []);
+
+  // Reference traditional gelato (non-Sin Azúcar gelato in cat 1, 2, or 3)
+  const standardGelatoRef = useMemo(() => {
+    const list = products.filter(p => {
+      const cat = Number(p.categoryId || (p as any).category_id);
+      return (cat === 1 || cat === 2 || cat === 3) && !p.name.toLowerCase().includes('sin azúcar');
+    });
+    return list.find(p => p.sizes && p.sizes.length > 0) || list[0];
+  }, [products]);
+
+  const standardSmallPrice = useMemo(() => {
+    return getProductPriceForSize(standardGelatoRef, 'small', 15000);
+  }, [standardGelatoRef, getProductPriceForSize]);
+
+  const standardLargePrice = useMemo(() => {
+    return getProductPriceForSize(standardGelatoRef, 'large', 21000);
+  }, [standardGelatoRef, getProductPriceForSize]);
+
+  const standardLitroPrice = useMemo(() => {
+    return getProductPriceForSize(standardGelatoRef, 'litro', 70000);
+  }, [standardGelatoRef, getProductPriceForSize]);
+
+  // Dynamic Gelato Formats with live prices
+  const gelatoFormats: GelatoFormat[] = useMemo(() => {
+    return GELATO_FORMAT_DEFS.map(def => {
+      let price = standardSmallPrice;
+      if (def.sizeKey === 'large') price = standardLargePrice;
+      if (def.sizeKey === 'litro') price = standardLitroPrice;
+      return {
+        ...def,
+        price,
+      };
+    });
+  }, [standardSmallPrice, standardLargePrice, standardLitroPrice]);
+
+  const [selectedFormatId, setSelectedFormatId] = useState<string>('vaso_pequeno');
+
+  const selectedFormat = useMemo(() => {
+    return gelatoFormats.find(f => f.id === selectedFormatId) || gelatoFormats[0];
+  }, [gelatoFormats, selectedFormatId]);
+
   const [firstFlavor, setFirstFlavor] = useState<Product | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileView, setMobileView] = useState<'catalog' | 'cart'>('catalog');
@@ -400,52 +460,30 @@ export const POSPage: React.FC = () => {
     setShowDiscountInput(false);
   };
 
-  // Gelato pricing helper (handles proportional scoop pricing, e.g. Pistacho Sin Azúcar)
-  const getGelatoItemPrice = (format: GelatoFormat, f1: Product, f2?: Product | null) => {
-    const isSA = (p?: Product | null) => {
-      if (!p) return false;
-      const lower = p.name.toLowerCase();
-      return lower.includes('sin azúcar') || lower.includes('sin azucar') || lower.includes('sa');
+  // Gelato dynamic pricing helper (reads live sizes & prices directly from products)
+  const getGelatoItemPrice = useCallback((format: GelatoFormat, f1: Product, f2?: Product | null) => {
+    const getFlavorScoopPrice = (p: Product, sizeKey: 'small' | 'large' | 'litro') => {
+      const fallback = sizeKey === 'small' ? standardSmallPrice : sizeKey === 'large' ? standardLargePrice : standardLitroPrice;
+      return getProductPriceForSize(p, sizeKey, fallback);
     };
 
-    const f1IsSA = isSA(f1);
-    const f2IsSA = isSA(f2);
-
     if (format.scoops === 1) {
-      if (f1IsSA) return 17000;
-      return format.price; // 15000
+      return getFlavorScoopPrice(f1, 'small');
+    }
+
+    if (format.id === 'litro' || format.container === 'Familiar') {
+      const p1 = getFlavorScoopPrice(f1, 'litro');
+      if (!f2 || f1.id === f2.id) return p1;
+      const p2 = getFlavorScoopPrice(f2, 'litro');
+      return Math.round(p1 / 2 + p2 / 2);
     }
 
     // 2 Scoops formats (Vaso 6 oz / Cono 2 Sabores)
-    if (format.id === 'vaso_grande' || format.id === 'cono_grande') {
-      if (f1IsSA && f2IsSA) {
-        // Both scoops Sin Azúcar ($11.500 + $11.500) -> $23.000
-        return 23000;
-      }
-      if (f1IsSA || f2IsSA) {
-        // 1 scoop Normal ($10.500) + 1 scoop Sin Azúcar ($11.500) -> $22.000
-        return 22000;
-      }
-      // Both scoops Normal ($10.500 + $10.500) -> $21.000
-      return 21000;
-    }
-
-    // Litro Familiar format (2 sabores)
-    if (format.id === 'litro') {
-      if (f1IsSA && f2IsSA) {
-        // Both flavors Sin Azúcar ($37.500 + $37.500) -> $75.000
-        return 75000;
-      }
-      if (f1IsSA || f2IsSA) {
-        // 1 flavor Normal ($35.000) + 1 flavor Sin Azúcar ($37.500) -> $72.500
-        return 72500;
-      }
-      // Both flavors Normal ($35.000 + $35.000) -> $70.000
-      return 70000;
-    }
-
-    return format.price;
-  };
+    const p1 = getFlavorScoopPrice(f1, 'large');
+    if (!f2 || f1.id === f2.id) return p1;
+    const p2 = getFlavorScoopPrice(f2, 'large');
+    return Math.round(p1 / 2 + p2 / 2);
+  }, [standardSmallPrice, standardLargePrice, standardLitroPrice, getProductPriceForSize]);
 
   // Gelato dynamic image helper (swaps between Cup and Cone based on selected format)
   const getFlavorDisplayImage = (flavor: Product, format: GelatoFormat) => {
@@ -801,13 +839,13 @@ export const POSPage: React.FC = () => {
           {catalogTab === 'gelato' && (
             <div className="mt-2 pt-2 border-t border-[#364266]/10">
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                {GELATO_FORMATS.map((fmt) => {
+                {gelatoFormats.map((fmt) => {
                   const isSelected = selectedFormat.id === fmt.id;
                   return (
                     <button
                       key={fmt.id}
                       onClick={() => {
-                        setSelectedFormat(fmt);
+                        setSelectedFormatId(fmt.id);
                         setFirstFlavor(null);
                       }}
                       className={cn(
@@ -1000,7 +1038,7 @@ export const POSPage: React.FC = () => {
                         </div>
                         {isSinAzucar && (
                           <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">
-                            🌿 Sin Azúcar ($17k)
+                            🌿 Sin Azúcar ({formatPrice(flavor.price || standardSmallPrice)})
                           </span>
                         )}
                         {isQuesoBocadillo && (

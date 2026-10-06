@@ -50,6 +50,7 @@ export const api = {
   },
   addProduct: (data: any) => request<any>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: number, data: any) => request<any>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  syncGelatoSizes: (sizes: any[]) => request<{ success: boolean; count: number; products: any[] }>('/products/sync-gelato-sizes', { method: 'POST', body: JSON.stringify({ sizes }) }),
   toggleAvailability: (id: number) => request<any>(`/products/${id}/availability`, { method: 'PATCH' }),
   deleteProduct: (id: number) => request<any>(`/products/${id}`, { method: 'DELETE' }),
 

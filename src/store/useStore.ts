@@ -206,8 +206,13 @@ interface AppState {
   // UI
   toggleSidebar: () => void;
 
-  // Socket handler
+  // Socket handlers
   handleOrderEvent: (order: Order) => void;
+  handleProductCreated: (product: Product) => void;
+  handleProductUpdated: (product: Product) => void;
+  handleProductDeleted: (id: number) => void;
+  handleProductsBatchUpdated: (products: Product[]) => void;
+  syncGelatoSizes: (sizes: any[]) => Promise<void>;
 }
 
 export const useStore = create<AppState>((set, get) => ({
@@ -449,7 +454,11 @@ export const useStore = create<AppState>((set, get) => ({
 
   updateProduct: (id, data) => {
     set(s => ({ products: s.products.map(p => p.id === id ? { ...p, ...data } : p) }));
-    api.updateProduct(id, data).catch(console.error);
+    api.updateProduct(id, data).then(updated => {
+      if (updated && updated.id) {
+        set(s => ({ products: s.products.map(p => p.id === id ? { ...p, ...updated } : p) }));
+      }
+    }).catch(console.error);
   },
 
   toggleProductAvailability: (id) => {
@@ -531,5 +540,47 @@ export const useStore = create<AppState>((set, get) => ({
       return { orders: [order, ...s.orders] };
     });
     get().refreshCurrentShift();
+  },
+
+  handleProductCreated: (product) => {
+    set(s => {
+      if (s.products.some(p => p.id === product.id)) return s;
+      return { products: [...s.products, product] };
+    });
+  },
+
+  handleProductUpdated: (product) => {
+    set(s => ({
+      products: s.products.map(p => p.id === product.id ? { ...p, ...product } : p),
+    }));
+  },
+
+  handleProductDeleted: (id) => {
+    set(s => ({
+      products: s.products.filter(p => p.id !== id),
+    }));
+  },
+
+  handleProductsBatchUpdated: (updatedProducts) => {
+    set(s => {
+      const map = new Map(updatedProducts.map(p => [p.id, p]));
+      return {
+        products: s.products.map(p => map.has(p.id) ? { ...p, ...map.get(p.id)! } : p),
+      };
+    });
+  },
+
+  syncGelatoSizes: async (sizes) => {
+    try {
+      const res = await api.syncGelatoSizes(sizes);
+      if (res.products && Array.isArray(res.products)) {
+        get().handleProductsBatchUpdated(res.products);
+      } else {
+        await get().initialize();
+      }
+    } catch (err) {
+      console.error('Error syncing gelato sizes:', err);
+      throw err;
+    }
   },
 }));

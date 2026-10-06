@@ -54,6 +54,10 @@ const SessionRestorer = () => {
 
 const SocketProvider = () => {
   const handleOrderEvent = useStore(s => s.handleOrderEvent);
+  const handleProductCreated = useStore(s => s.handleProductCreated);
+  const handleProductUpdated = useStore(s => s.handleProductUpdated);
+  const handleProductDeleted = useStore(s => s.handleProductDeleted);
+  const handleProductsBatchUpdated = useStore(s => s.handleProductsBatchUpdated);
   const user = useStore(s => s.user);
 
   useEffect(() => {
@@ -61,8 +65,12 @@ const SocketProvider = () => {
     const socket = io(SOCKET_URL);
     socket.on('order:new', handleOrderEvent);
     socket.on('order:updated', handleOrderEvent);
+    socket.on('product:created', handleProductCreated);
+    socket.on('product:updated', handleProductUpdated);
+    socket.on('product:deleted', (data: { id: number }) => handleProductDeleted(data.id));
+    socket.on('products:batch-updated', handleProductsBatchUpdated);
     return () => { socket.disconnect(); };
-  }, [user, handleOrderEvent]);
+  }, [user, handleOrderEvent, handleProductCreated, handleProductUpdated, handleProductDeleted, handleProductsBatchUpdated]);
 
   return null;
 };

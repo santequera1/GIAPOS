@@ -5,9 +5,10 @@ import { formatPrice } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MediaManagerModal } from '@/components/MediaManagerModal';
+import { toast } from 'sonner';
 
 const ProductsPage = () => {
-  const { categories, products, toggleProductAvailability, addProduct, updateProduct, deleteProduct, addCategory } = useStore();
+  const { categories, products, toggleProductAvailability, addProduct, updateProduct, deleteProduct, addCategory, syncGelatoSizes } = useStore();
   const [showCatForm, setShowCatForm] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatEmoji, setNewCatEmoji] = useState('');
@@ -18,6 +19,7 @@ const ProductsPage = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formData, setFormData] = useState({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sortOrder: 0, sizes: [] as { name: string; price: number }[] });
+  const [syncToAllGelatos, setSyncToAllGelatos] = useState(false);
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [mediaTarget, setMediaTarget] = useState<{ mode: 'form' | 'product'; id?: number; name?: string; currentImage?: string } | null>(null);
 
@@ -31,10 +33,11 @@ const ProductsPage = () => {
     const p = products.find(pr => pr.id === id)!;
     setFormData({ name: p.name, description: p.description || '', price: String(p.price), categoryId: p.categoryId, image: p.image || '', available: p.available, sortOrder: p.sortOrder ?? (p as any).sort_order ?? 0, sizes: p.sizes ? [...p.sizes] : [] });
     setEditingId(id);
+    setSyncToAllGelatos(false);
     setShowForm(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const data: any = { name: formData.name, description: formData.description, price: Number(formData.price), categoryId: formData.categoryId, image: formData.image, available: formData.available, sortOrder: Number(formData.sortOrder) || 0 };
     data.sizes = formData.sizes.length > 0 ? formData.sizes : null;
     if (editingId) {
@@ -42,8 +45,21 @@ const ProductsPage = () => {
     } else {
       addProduct(data);
     }
+
+    if (syncToAllGelatos && formData.sizes.length > 0) {
+      try {
+        await syncGelatoSizes(formData.sizes);
+        toast.success("Precios y tamaños aplicados a todos los helados tradicionales");
+      } catch (e) {
+        toast.error("Error al sincronizar con los demás helados");
+      }
+    } else {
+      toast.success(editingId ? "Producto actualizado correctamente" : "Producto creado correctamente");
+    }
+
     setShowForm(false);
     setEditingId(null);
+    setSyncToAllGelatos(false);
     setFormData({ name: '', description: '', price: '', categoryId: 1, image: '', available: true, sortOrder: 0, sizes: [] });
   };
 
@@ -329,6 +345,20 @@ const ProductsPage = () => {
                           <button type="button" onClick={() => removeSize(i)} className="text-red-500 shrink-0"><Trash2 size={14} /></button>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {formData.sizes.length > 0 && [1, 2, 3].includes(Number(formData.categoryId)) && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-[#FAF8EA] border border-[#C6BF81]/50 flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id="sync-all-gelatos-check"
+                        checked={syncToAllGelatos}
+                        onChange={e => setSyncToAllGelatos(e.target.checked)}
+                        className="rounded border-[#364266]/30 text-[#364266] focus:ring-[#364266]"
+                      />
+                      <label htmlFor="sync-all-gelatos-check" className="text-[11px] font-bold text-[#364266] cursor-pointer leading-tight">
+                        🍨 Aplicar estos tamaños y precios a todos los helados tradicionales
+                      </label>
                     </div>
                   )}
                 </div>

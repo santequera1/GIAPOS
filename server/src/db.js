@@ -290,79 +290,76 @@ function migrateSchema() {
       { name: 'Litro (2 sabores)', price: 75000 },
     ]);
 
-    // Update standard gelato prices ($15.000 / $21.000)
-    db.prepare("UPDATE products SET price = 15000, sizes = ? WHERE category_id IN (1, 2, 3) AND name NOT LIKE '%Sin Azúcar%'").run(gelatoSizesStd);
-
-    // 2. Ensure Queso y Bocadillo with distinct Guayaba/Bocadillo styling
-    const quesoBocadillo = db.prepare("SELECT id FROM products WHERE name LIKE '%Queso%Bocadillo%' OR name LIKE '%Bocadillo%Queso%'").get();
+    // 2. Ensure initial products exist without overwriting prices/names set by admin
+    const quesoBocadillo = db.prepare("SELECT id FROM products WHERE name LIKE '%Queso%Bocadillo%' OR name LIKE '%Bocadillo%Queso%' OR name LIKE '%Crispeta%' OR id = 24").get();
     if (!quesoBocadillo) {
       db.prepare(`
-        INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured, sort_order)
-        VALUES ('Queso y Bocadillo', 1, 15000, 1, '/images/products/queso-bocadillo.webp', 'Gelato de queso campesino artesanal con dulce de bocadillo veleño', ?, '#FFF0EB', '#B9382F', 1, 3)
+        INSERT INTO products (id, name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured, sort_order)
+        VALUES (24, 'Crispeta', 1, 16000, 1, '/images/products/queso-bocadillo.webp', 'Gelato artesanal especial', ?, '#FFF0EB', '#B9382F', 1, 5)
       `).run(gelatoSizesStd);
     } else {
-      db.prepare("UPDATE products SET name = 'Queso y Bocadillo', price = 15000, sizes = ?, color_bg = '#FFF0EB', color_accent = '#B9382F', available = 1, sort_order = 3 WHERE id = ?").run(gelatoSizesStd, quesoBocadillo.id);
+      db.prepare("UPDATE products SET image = '/images/products/queso-bocadillo.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(quesoBocadillo.id);
     }
 
-    // 3. Ensure Pistacho Sin Azúcar (SA) - $17.000 / $23.000 / $75.000
+    // 3. Ensure Pistacho Sin Azúcar (SA)
     const pistachoSA = db.prepare("SELECT id FROM products WHERE name LIKE '%Pistacho%Sin Az%' OR name LIKE '%SA Pistacho%' OR name LIKE '%Pistacho SA%'").get();
     if (!pistachoSA) {
       db.prepare(`
         INSERT INTO products (name, category_id, price, available, image, description, sizes, color_bg, color_accent, featured, sort_order)
-        VALUES ('Pistacho Sin Azúcar', 3, 17000, 1, '/images/products/pistacho-sin-azucar.webp', 'Auténtico pistacho italiano 100% puro sin azúcar añadida (SA)', ?, '#EAF2E8', '#4E7A4A', 1, 21)
+        VALUES ('Pistacho Sin Azúcar', 3, 18000, 1, '/images/products/pistacho-sin-azucar.webp', 'Auténtico pistacho italiano 100% puro sin azúcar añadida (SA)', ?, '#EAF2E8', '#4E7A4A', 1, 21)
       `).run(gelatoSizesSA);
     } else {
-      db.prepare("UPDATE products SET name = 'Pistacho Sin Azúcar', price = 17000, sizes = ?, image = '/images/products/pistacho-sin-azucar.webp', available = 1, sort_order = 21 WHERE id = ?").run(gelatoSizesSA, pistachoSA.id);
+      db.prepare("UPDATE products SET image = '/images/products/pistacho-sin-azucar.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(pistachoSA.id);
     }
 
     // 4. Ensure Affogatos (Cat 6)
-    const affogato = db.prepare("SELECT id FROM products WHERE name = 'Affogato Clásico' OR name = 'Affogato'").get();
+    const affogato = db.prepare("SELECT id FROM products WHERE name LIKE '%Affogato Clásico%' OR name = 'Affogato'").get();
     if (!affogato) {
       db.prepare(`
         INSERT INTO products (name, category_id, price, available, image, description)
-        VALUES ('Affogato Clásico', 6, 21000, 1, '/images/products/affogato.webp', 'Gelato artesanal al gusto con shot de espresso caliente italiano')
+        VALUES ('Affogato Clásico', 6, 23000, 1, '/images/products/affogato.webp', 'Gelato artesanal al gusto con shot de espresso caliente italiano')
       `).run();
     } else {
-      db.prepare("UPDATE products SET name = 'Affogato Clásico', price = 21000, image = '/images/products/affogato.webp', available = 1 WHERE id = ?").run(affogato.id);
+      db.prepare("UPDATE products SET image = '/images/products/affogato.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(affogato.id);
     }
 
     const affogatoPistachoSA = db.prepare("SELECT id FROM products WHERE name LIKE '%Affogato%Pistacho%'").get();
     if (!affogatoPistachoSA) {
       db.prepare(`
         INSERT INTO products (name, category_id, price, available, image, description)
-        VALUES ('Affogato Pistacho Sin Azúcar', 6, 22000, 1, '/images/products/affogato.webp', 'Gelato de Pistacho Sin Azúcar 100% puro con shot de espresso caliente italiano')
+        VALUES ('Affogato Pistacho Sin Azúcar', 6, 23000, 1, '/images/products/affogato.webp', 'Gelato de Pistacho Sin Azúcar 100% puro con shot de espresso caliente italiano')
       `).run();
     } else {
-      db.prepare("UPDATE products SET name = 'Affogato Pistacho Sin Azúcar', price = 22000, image = '/images/products/affogato.webp', available = 1 WHERE id = ?").run(affogatoPistachoSA.id);
+      db.prepare("UPDATE products SET image = '/images/products/affogato.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(affogatoPistachoSA.id);
     }
 
     // 5. Ensure EXACT Toppings & Adicionales (Cat 5): Conos, Salsa de Chocolate, Salsa de Pistacho, Tote Bag GIA, Gorra GIA
     const conoProd = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Cono%'").get();
     if (!conoProd) {
-      db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Conos', 5, 2500, 1, '/images/products/cono.webp', 'Cono waffle crocante adicional')").run();
+      db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Conos', 5, 3000, 1, '/images/products/cono.webp', 'Cono waffle crocante adicional')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Conos', price = 2500, available = 1 WHERE id = ?").run(conoProd.id);
+      db.prepare("UPDATE products SET image = '/images/products/cono.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(conoProd.id);
     }
 
     const salsaChoco = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Chocolate%'").get();
     if (!salsaChoco) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Salsa de Chocolate', 5, 4000, 1, '/images/products/salsa-chocolate.webp', 'Salsa tibia de cacao artesanal')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Salsa de Chocolate', price = 4000, available = 1 WHERE id = ?").run(salsaChoco.id);
+      db.prepare("UPDATE products SET image = '/images/products/salsa-chocolate.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(salsaChoco.id);
     }
 
     const salsaPistacho = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Pistacho%' AND name LIKE '%Salsa%'").get();
     if (!salsaPistacho) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Salsa de Pistacho', 5, 6000, 1, '/images/products/salsa-pistacho.webp', 'Cremosa salsa de pistacho italiano')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Salsa de Pistacho', price = 6000, available = 1 WHERE id = ?").run(salsaPistacho.id);
+      db.prepare("UPDATE products SET image = '/images/products/salsa-pistacho.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(salsaPistacho.id);
     }
 
     const toteBag = db.prepare("SELECT id FROM products WHERE category_id = 5 AND name LIKE '%Tote Bag%'").get();
     if (!toteBag) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Tote Bag GIA', 5, 25000, 1, '/images/products/tote-bag.webp', 'Bolsa ecológica conmemorativa Gia')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Tote Bag GIA', price = 25000, image = '/images/products/tote-bag.webp', available = 1 WHERE id = ?").run(toteBag.id);
+      db.prepare("UPDATE products SET image = '/images/products/tote-bag.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(toteBag.id);
     }
 
     // Gorra GIA ($70.000 COP) en Toppings / Merchandising
@@ -370,26 +367,22 @@ function migrateSchema() {
     if (!gorraProd) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Gorra GIA', 5, 70000, 1, '/images/products/gorra.webp', 'Gorra oficial bordada Gia Gelatería')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Gorra GIA', price = 70000, image = '/images/products/gorra.webp', available = 1 WHERE id = ?").run(gorraProd.id);
+      db.prepare("UPDATE products SET image = '/images/products/gorra.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(gorraProd.id);
     }
 
-    // 6. Ensure EXACT Bebidas (Cat 4): Agua Cristal, Café ($7000)
+    // 6. Ensure EXACT Bebidas (Cat 4): Agua Cristal, Café
     const aguaProd = db.prepare("SELECT id FROM products WHERE category_id = 4 AND (name LIKE '%Agua%' OR name LIKE '%Cristal%' OR name LIKE '%Hatsu%')").get();
     if (!aguaProd) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Agua Cristal', 4, 6000, 1, '/images/products/agua.webp', 'Botella de agua purificada Cristal')").run();
     } else {
-      db.prepare("UPDATE products SET name = 'Agua Cristal', price = 6000, image = '/images/products/agua.webp', available = 1 WHERE id = ?").run(aguaProd.id);
+      db.prepare("UPDATE products SET image = '/images/products/agua.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(aguaProd.id);
     }
 
     const cafeProd = db.prepare("SELECT id, price FROM products WHERE category_id = 4 AND name LIKE '%Café%'").get();
     if (!cafeProd) {
       db.prepare("INSERT INTO products (name, category_id, price, available, image, description) VALUES ('Café', 4, 7000, 1, '/images/products/vaso-pequeno.webp', 'Café colombiano de especialidad')").run();
     } else {
-      // Set to 7000 if it was at 5000, without overriding custom prices set by the user
-      if (cafeProd.price === 5000) {
-        db.prepare("UPDATE products SET price = 7000 WHERE id = ?").run(cafeProd.id);
-      }
-      db.prepare("UPDATE products SET image = '/images/products/vaso-pequeno.webp', available = 1 WHERE id = ?").run(cafeProd.id);
+      db.prepare("UPDATE products SET image = '/images/products/vaso-pequeno.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(cafeProd.id);
     }
 
     // 7. Order Flavors: First row (Pistacho, Chocolate, Coco y Almendra, Stracciatella)

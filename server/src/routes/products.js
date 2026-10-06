@@ -37,7 +37,33 @@ router.post('/', requireRole('admin', 'cashier'), (req, res) => {
     'INSERT INTO products (name, category_id, price, available, image, description, sizes, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
   ).run(name, categoryId, price, available ? 1 : 0, image, description, sizesJson, sortOrder || 0);
 
-  res.status(201).json({ id: result.lastInsertRowid, name, categoryId, price, available, image, description, sizes, sortOrder });
+  const created = { id: result.lastInsertRowid, name, categoryId, price, available: !!available, image, description, sizes, sortOrder: sortOrder || 0 };
+  if (req.app.io) {
+    req.app.io.emit('product:created', created);
+  }
+
+  res.status(201).json(created);
+});
+
+router.post('/sync-gelato-sizes', requireRole('admin', 'cashier'), (req, res) => {
+  const { sizes } = req.body;
+  if (!sizes || !Array.isArray(sizes) || sizes.length === 0) {
+    return res.status(400).json({ error: 'Array de tamaños requerido' });
+  }
+  const db = getDb();
+  const sizesJson = JSON.stringify(sizes);
+  const smallPrice = sizes.find(s => /peque/i.test(s.name) || /1/i.test(s.name))?.price || sizes[0].price;
+
+  db.prepare("UPDATE products SET sizes = ?, price = ? WHERE category_id IN (1, 2, 3) AND name NOT LIKE '%Sin Azúcar%'").run(sizesJson, smallPrice);
+
+  const updatedProducts = db.prepare("SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder FROM products WHERE category_id IN (1, 2, 3) AND name NOT LIKE '%Sin Azúcar%'").all();
+  const formatted = updatedProducts.map(p => ({ ...p, available: !!p.available, sizes: p.sizes ? JSON.parse(p.sizes) : null }));
+
+  if (req.app.io) {
+    req.app.io.emit('products:batch-updated', formatted);
+  }
+
+  res.json({ success: true, count: formatted.length, products: formatted });
 });
 
 router.put('/:id', requireRole('admin', 'cashier'), (req, res) => {
@@ -61,15 +87,27 @@ router.put('/:id', requireRole('admin', 'cashier'), (req, res) => {
   `).run(name, categoryId, price, available != null ? (available ? 1 : 0) : null, image, description, sizesJson !== undefined ? sizesJson : null, sortOrder !== undefined ? sortOrder : null, req.params.id);
 
   const updated = db.prepare('SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder FROM products WHERE id = ?').get(req.params.id);
-  res.json({ ...updated, available: !!updated.available, sizes: updated.sizes ? JSON.parse(updated.sizes) : null });
+  const formattedProduct = { ...updated, available: !!updated.available, sizes: updated.sizes ? JSON.parse(updated.sizes) : null };
+
+  if (req.app.io) {
+    req.app.io.emit('product:updated', formattedProduct);
+  }
+
+  res.json(formattedProduct);
 });
 
 router.patch('/:id/availability', requireRole('admin', 'cashier'), (req, res) => {
   const db = getDb();
   db.prepare('UPDATE products SET available = NOT available WHERE id = ?').run(req.params.id);
-  const product = db.prepare('SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent FROM products WHERE id = ?').get(req.params.id);
+  const product = db.prepare('SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder FROM products WHERE id = ?').get(req.params.id);
   if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
-  res.json({ ...product, available: !!product.available, sizes: product.sizes ? JSON.parse(product.sizes) : null });
+  const formattedProduct = { ...product, available: !!product.available, sizes: product.sizes ? JSON.parse(product.sizes) : null };
+
+  if (req.app.io) {
+    req.app.io.emit('product:updated', formattedProduct);
+  }
+
+  res.json(formattedProduct);
 });
 
 router.delete('/:id', requireRole('admin', 'cashier'), (req, res) => {
@@ -77,6 +115,11 @@ router.delete('/:id', requireRole('admin', 'cashier'), (req, res) => {
   const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
   if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
   db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id);
+
+  if (req.app.io) {
+    req.app.io.emit('product:deleted', { id: Number(req.params.id) });
+  }
+
   res.json({ success: true });
 });
 
