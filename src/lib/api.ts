@@ -50,6 +50,8 @@ export const api = {
   },
   addProduct: (data: any) => request<any>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: number, data: any) => request<any>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateProductFormatConfig: (id: number, data: { formatKey: string; enabled?: boolean; image?: string | null }) =>
+    request<any>(`/products/${id}/format-config`, { method: 'PATCH', body: JSON.stringify(data) }),
   syncGelatoSizes: (sizes: any[]) => request<{ success: boolean; count: number; products: any[] }>('/products/sync-gelato-sizes', { method: 'POST', body: JSON.stringify({ sizes }) }),
   toggleAvailability: (id: number) => request<any>(`/products/${id}/availability`, { method: 'PATCH' }),
   deleteProduct: (id: number) => request<any>(`/products/${id}`, { method: 'DELETE' }),
@@ -61,10 +63,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ filename, data }),
     }),
-  updateProductImage: (productId: number, imageUrl: string) =>
+  updateProductImage: (productId: number, imageUrl: string, formatKey?: string) =>
     request<{ success: boolean; product: any }>('/media/product-image', {
       method: 'PATCH',
-      body: JSON.stringify({ productId, imageUrl }),
+      body: JSON.stringify({ productId, imageUrl, ...(formatKey ? { formatKey } : {}) }),
     }),
 
   // Customers

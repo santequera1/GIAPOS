@@ -105,25 +105,55 @@ router.post('/upload', (req, res) => {
   }
 });
 
-// PATCH /api/media/product-image - Update product image directly
+// PATCH /api/media/product-image - Update product image directly (global or per-format)
 router.patch('/product-image', (req, res) => {
   try {
-    const { productId, imageUrl } = req.body;
+    const { productId, imageUrl, formatKey } = req.body;
     if (!productId || !imageUrl) {
       return res.status(400).json({ error: 'productId e imageUrl son requeridos' });
     }
 
     const db = getDb();
-    const info = db.prepare("UPDATE products SET image = ? WHERE id = ?").run(imageUrl, productId);
-
-    if (info.changes === 0) {
+    const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
+    if (!existing) {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
-    const updated = db.prepare("SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent FROM products WHERE id = ?").get(productId);
+    const validFormats = ['vaso_4oz', 'vaso_6oz', 'cono', 'litro'];
+    if (formatKey && validFormats.includes(formatKey)) {
+      let currentConfig = {};
+      try {
+        currentConfig = existing.format_config ? JSON.parse(existing.format_config) : {};
+      } catch {
+        currentConfig = {};
+      }
+      const prevEntry = currentConfig[formatKey] || { enabled: true };
+      const nextConfig = {
+        ...currentConfig,
+        [formatKey]: {
+          ...prevEntry,
+          image: imageUrl,
+        },
+      };
+
+      if (formatKey === 'vaso_6oz') {
+        db.prepare('UPDATE products SET format_config = ?, image = ? WHERE id = ?')
+          .run(JSON.stringify(nextConfig), imageUrl, productId);
+      } else {
+        db.prepare('UPDATE products SET format_config = ? WHERE id = ?')
+          .run(JSON.stringify(nextConfig), productId);
+      }
+    } else {
+      db.prepare('UPDATE products SET image = ? WHERE id = ?').run(imageUrl, productId);
+    }
+
+    const updated = db.prepare(
+      'SELECT id, name, category_id AS categoryId, price, available, image, description, sizes, color_bg, color_accent, sort_order AS sortOrder, format_config AS formatConfig FROM products WHERE id = ?'
+    ).get(productId);
     if (updated) {
       updated.available = !!updated.available;
       updated.sizes = updated.sizes ? JSON.parse(updated.sizes) : null;
+      updated.formatConfig = updated.formatConfig ? JSON.parse(updated.formatConfig) : null;
     }
 
     // Notify all connected clients via Socket.IO

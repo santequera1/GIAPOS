@@ -31,6 +31,12 @@ import { toast } from 'sonner';
 import { PrintModal } from '@/components/PrintModal';
 import { CheckoutModal } from '@/components/CheckoutModal';
 import { printThermal, generateSalesTicketHtml } from '@/lib/thermalPrint';
+import {
+  posFormatToKey,
+  isFlavorEnabledInFormat,
+  getFlavorFormatImage,
+  isGelatoProduct,
+} from '@/lib/gelatoFormats';
 
 export interface GelatoFormat {
   id: string;
@@ -374,22 +380,9 @@ export const POSPage: React.FC = () => {
     }
   }, [total, paymentMethod]);
 
-  // Products filtering
-  const gelatoFlavors = useMemo(() => {
-    const list = products.filter(p => {
-      const catId = Number(p.categoryId || (p as any).category_id);
-      const isGelatoCat = catId === 1 || catId === 2 || catId === 3;
-      if (!isGelatoCat) return false;
-      if (searchQuery.trim()) {
-        return (
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()))
-        );
-      }
-      return true;
-    });
-
-    // Respect custom sortOrder: First row (Pistacho #1, Chocolate #2, Coco y Almendra #3, Stracciatella #4), Vainilla at the very end (#99)
+  // All gelato flavors (sorted, independent of selected format — used for Affogatos)
+  const allGelatoFlavors = useMemo(() => {
+    const list = products.filter(p => isGelatoProduct(p));
     return list.sort((a, b) => {
       const orderA = a.sortOrder ?? (a as any).sort_order ?? 0;
       const orderB = b.sortOrder ?? (b as any).sort_order ?? 0;
@@ -399,7 +392,22 @@ export const POSPage: React.FC = () => {
       if (catA !== catB) return catA - catB;
       return a.id - b.id;
     });
-  }, [products, searchQuery]);
+  }, [products]);
+
+  // Visible gelato flavors for the currently selected format (Vaso 4oz, Vaso 6oz, Conos, Litro)
+  const gelatoFlavors = useMemo(() => {
+    const formatKey = posFormatToKey(selectedFormat);
+    return allGelatoFlavors.filter(p => {
+      if (!isFlavorEnabledInFormat(p, formatKey)) return false;
+      if (searchQuery.trim()) {
+        return (
+          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()))
+        );
+      }
+      return true;
+    });
+  }, [allGelatoFlavors, selectedFormat, searchQuery]);
 
   const otherProducts = useMemo(() => {
     if (typeof catalogTab !== 'number') return [];
@@ -485,37 +493,9 @@ export const POSPage: React.FC = () => {
     return Math.round(p1 / 2 + p2 / 2);
   }, [standardSmallPrice, standardLargePrice, standardLitroPrice, getProductPriceForSize]);
 
-  // Gelato dynamic image helper (swaps between Cup and Cone based on selected format)
+  // Gelato dynamic image helper (respects per-format custom photos first, then built-in format assets)
   const getFlavorDisplayImage = (flavor: Product, format: GelatoFormat) => {
-    const nameLower = flavor.name.toLowerCase();
-    let slug = '';
-    if (nameLower.includes('sin azúcar') || nameLower.includes('sin azucar') || nameLower.includes('sa')) slug = 'pistacho-sin-azucar';
-    else if (nameLower.includes('pistacho')) slug = 'pistacho';
-    else if (nameLower.includes('chocolate')) slug = 'chocolate';
-    else if (nameLower.includes('avellana')) slug = 'avellana';
-    else if (nameLower.includes('vainilla')) slug = 'vainilla';
-    else if (nameLower.includes('stracciatella')) slug = 'stracciatella';
-    else if (nameLower.includes('maracuyá y corozo') || nameLower.includes('maracuya y corozo')) slug = 'maracuya-corozo';
-    else if (nameLower.includes('maracuyá') || nameLower.includes('maracuya')) slug = 'maracuya';
-    else if (nameLower.includes('corozo')) slug = 'corozo';
-    else if (nameLower.includes('amarena')) slug = 'yogurt-amarenas';
-    else if (nameLower.includes('milo')) slug = 'milo';
-    else if (nameLower.includes('coco')) slug = 'coco-almendra';
-    else if (nameLower.includes('queso') || nameLower.includes('bocadillo')) slug = 'queso-bocadillo';
-
-    if (format.container === 'Cono') {
-      if (slug) return `/images/gelatos/conos/${slug}.webp`;
-    }
-
-    if (format.id === 'vaso_pequeno') {
-      if (slug) return `/images/gelatos/vaso4oz/${slug}.webp`;
-    }
-
-    if (format.id === 'litro' || format.container === 'Familiar') {
-      if (slug) return `/images/gelatos/litro/${slug}.webp`;
-    }
-
-    return flavor.image;
+    return getFlavorFormatImage(flavor, posFormatToKey(format));
   };
 
   // Flavors Dispatch Logic
@@ -1738,7 +1718,7 @@ export const POSPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[60vh] overflow-y-auto pr-1">
-                {gelatoFlavors.filter(f => f.available).map((flavor) => (
+                {allGelatoFlavors.filter(f => f.available).map((flavor) => (
                   <button
                     key={flavor.id}
                     onClick={() => {

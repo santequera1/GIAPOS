@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 
+import type { GelatoFormatKey } from '@/lib/gelatoFormats';
+
 export interface MediaItem {
   id: string;
   name: string;
@@ -20,7 +22,10 @@ interface MediaManagerModalProps {
   onSelectImage: (imageUrl: string) => void;
   productName?: string;
   productId?: number;
-  onImageSavedToProduct?: (productId: number, newImageUrl: string) => void;
+  formatKey?: GelatoFormatKey;
+  formatLabel?: string;
+  initialGroup?: string;
+  onImageSavedToProduct?: (productId: number, newImageUrl: string, updatedProduct?: any) => void;
 }
 
 export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
@@ -30,6 +35,9 @@ export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
   onSelectImage,
   productName,
   productId,
+  formatKey,
+  formatLabel,
+  initialGroup,
   onImageSavedToProduct,
 }) => {
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
@@ -40,13 +48,14 @@ export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync initial selected URL
+  // Sync initial selected URL and initial folder filter
   useEffect(() => {
     if (isOpen) {
       setSelectedUrl(currentImageUrl || '');
+      setSelectedGroup(initialGroup || 'all');
       loadMedia();
     }
-  }, [isOpen, currentImageUrl]);
+  }, [isOpen, currentImageUrl, initialGroup]);
 
   const loadMedia = async () => {
     setLoading(true);
@@ -133,14 +142,18 @@ export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
 
     onSelectImage(selectedUrl);
 
-    // If productId is provided, update DB directly
+    // If productId is provided, update DB directly (optionally scoped to formatKey)
     if (productId) {
       try {
-        const res = await api.updateProductImage(productId, selectedUrl);
+        const res = await api.updateProductImage(productId, selectedUrl, formatKey);
         if (res && res.success) {
-          toast.success(`Foto de ${productName || 'producto'} actualizada correctamente`);
+          toast.success(
+            formatLabel
+              ? `Foto de ${productName || 'producto'} (${formatLabel}) actualizada`
+              : `Foto de ${productName || 'producto'} actualizada correctamente`
+          );
           if (onImageSavedToProduct) {
-            onImageSavedToProduct(productId, selectedUrl);
+            onImageSavedToProduct(productId, selectedUrl, res.product);
           }
         }
       } catch (err) {
@@ -171,11 +184,16 @@ export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
                 <ImageIcon size={22} />
               </div>
               <div>
-                <h2 className="font-bold text-base sm:text-lg leading-tight flex items-center gap-2">
+                <h2 className="font-bold text-base sm:text-lg leading-tight flex items-center gap-2 flex-wrap">
                   <span>Administrador de Imágenes</span>
                   {productName && (
                     <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#C6BF81]/30 text-[#FAF8EA] font-medium truncate max-w-[200px]">
                       {productName}
+                    </span>
+                  )}
+                  {formatLabel && (
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 border border-emerald-300/30 font-bold">
+                      Solo para: {formatLabel}
                     </span>
                   )}
                 </h2>
@@ -376,7 +394,7 @@ export const MediaManagerModal: React.FC<MediaManagerModalProps> = ({
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#364266] to-[#242D49] text-[#FEF3DE] font-bold text-xs shadow-md hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
               >
                 <Sparkles size={14} />
-                <span>Aplicar a este Producto</span>
+                <span>{formatLabel ? `Aplicar solo a ${formatLabel}` : 'Aplicar a este Producto'}</span>
               </button>
             </div>
           </div>

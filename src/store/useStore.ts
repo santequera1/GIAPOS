@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api, setToken } from '@/lib/api';
+import type { GelatoFormatKey, ProductFormatConfig } from '@/lib/gelatoFormats';
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'shipped' | 'delivered' | 'cancelled';
 export type OrderType = 'dine-in' | 'pickup' | 'delivery';
@@ -48,6 +49,7 @@ export interface Product {
   color_accent?: string;
   featured?: boolean;
   sortOrder?: number;
+  formatConfig?: ProductFormatConfig | null;
 }
 
 export interface Customer {
@@ -183,6 +185,7 @@ interface AppState {
   // Products
   addProduct: (product: Omit<Product, 'id'>) => void;
   updateProduct: (id: number, data: Partial<Product>) => void;
+  updateProductFormatConfig: (id: number, data: { formatKey: GelatoFormatKey; enabled?: boolean; image?: string | null }) => void;
   deleteProduct: (id: number) => void;
   toggleProductAvailability: (id: number) => void;
 
@@ -448,13 +451,44 @@ export const useStore = create<AppState>((set, get) => ({
 
   addProduct: (product) => {
     api.addProduct(product).then(created => {
-      set(s => ({ products: [...s.products, created] }));
+      set(s => {
+        if (s.products.some(p => p.id === created.id)) return s;
+        return { products: [...s.products, created] };
+      });
     }).catch(console.error);
   },
 
   updateProduct: (id, data) => {
     set(s => ({ products: s.products.map(p => p.id === id ? { ...p, ...data } : p) }));
     api.updateProduct(id, data).then(updated => {
+      if (updated && updated.id) {
+        set(s => ({ products: s.products.map(p => p.id === id ? { ...p, ...updated } : p) }));
+      }
+    }).catch(console.error);
+  },
+
+  updateProductFormatConfig: (id, data) => {
+    set(s => ({
+      products: s.products.map(p => {
+        if (p.id !== id) return p;
+        const prevCfg = p.formatConfig || {};
+        const prevEntry = prevCfg[data.formatKey] || { enabled: true };
+        const nextCfg: ProductFormatConfig = {
+          ...prevCfg,
+          [data.formatKey]: {
+            ...prevEntry,
+            ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+            ...(data.image !== undefined ? { image: data.image } : {}),
+          },
+        };
+        return {
+          ...p,
+          formatConfig: nextCfg,
+          ...(data.formatKey === 'vaso_6oz' && data.image ? { image: data.image } : {}),
+        };
+      }),
+    }));
+    api.updateProductFormatConfig(id, data).then(updated => {
       if (updated && updated.id) {
         set(s => ({ products: s.products.map(p => p.id === id ? { ...p, ...updated } : p) }));
       }

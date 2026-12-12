@@ -47,7 +47,8 @@ function initSchema() {
       color_bg TEXT,
       color_accent TEXT,
       featured INTEGER DEFAULT 0,
-      sort_order INTEGER DEFAULT 0
+      sort_order INTEGER DEFAULT 0,
+      format_config TEXT
     );
 
     CREATE TABLE IF NOT EXISTS customers (
@@ -259,6 +260,7 @@ function migrateSchema() {
   addCol('products', 'featured', "INTEGER DEFAULT 0");
   addCol('products', 'sizes', "TEXT");
   addCol('products', 'sort_order', "INTEGER DEFAULT 0");
+  addCol('products', 'format_config', "TEXT");
 
   addCol('customers', 'document_id', "TEXT DEFAULT '222222222222'");
   addCol('customers', 'email', "TEXT DEFAULT ''");
@@ -385,23 +387,23 @@ function migrateSchema() {
       db.prepare("UPDATE products SET image = '/images/products/vaso-pequeno.webp' WHERE id = ? AND (image IS NULL OR image = '')").run(cafeProd.id);
     }
 
-    // 7. Order Flavors: First row (Pistacho, Chocolate, Coco y Almendra, Stracciatella)
-    db.prepare("UPDATE products SET sort_order = 1 WHERE name = 'Pistacho'").run();
-    db.prepare("UPDATE products SET sort_order = 2 WHERE name = 'Chocolate'").run();
-    db.prepare("UPDATE products SET sort_order = 3 WHERE name LIKE '%Coco%Almendra%' OR name = 'Coco'").run();
-    db.prepare("UPDATE products SET sort_order = 4 WHERE name = 'Stracciatella'").run();
-    db.prepare("UPDATE products SET sort_order = 5 WHERE name LIKE '%Queso%Bocadillo%'").run();
-    db.prepare("UPDATE products SET sort_order = 6 WHERE name = 'Avellana'").run();
-    db.prepare("UPDATE products SET sort_order = 10 WHERE name = 'Corozo'").run();
-    db.prepare("UPDATE products SET sort_order = 11 WHERE name = 'Maracuyá'").run();
-    db.prepare("UPDATE products SET sort_order = 12 WHERE name = 'Maracuyá y Corozo'").run();
-    db.prepare("UPDATE products SET sort_order = 13 WHERE name = 'Yogurt con Amarenas'").run();
-    db.prepare("UPDATE products SET sort_order = 20 WHERE name = 'Milo'").run();
-    db.prepare("UPDATE products SET sort_order = 21 WHERE name LIKE '%Pistacho%Sin Az%'").run();
-    db.prepare("UPDATE products SET sort_order = 99 WHERE name = 'Vainilla'").run();
+    // 7. Order Flavors (only if sort_order is still unset at 0, so admin overrides are preserved)
+    db.prepare("UPDATE products SET sort_order = 1 WHERE name = 'Pistacho' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 2 WHERE name = 'Chocolate' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 3 WHERE (name LIKE '%Coco%Almendra%' OR name = 'Coco') AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 4 WHERE name = 'Stracciatella' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 5 WHERE name LIKE '%Queso%Bocadillo%' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 6 WHERE name = 'Avellana' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 10 WHERE name = 'Corozo' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 11 WHERE name = 'Maracuyá' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 12 WHERE name = 'Maracuyá y Corozo' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 13 WHERE name = 'Yogurt con Amarenas' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 20 WHERE name = 'Milo' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 21 WHERE name LIKE '%Pistacho%Sin Az%' AND sort_order = 0").run();
+    db.prepare("UPDATE products SET sort_order = 99 WHERE name = 'Vainilla' AND sort_order = 0").run();
 
-    // Auto-migrate any legacy .png product image paths to .webp
-    db.prepare("UPDATE products SET image = REPLACE(image, '.png', '.webp') WHERE image LIKE '%.png'").run();
+    // Auto-migrate legacy built-in .png product image paths to .webp (never touch user uploads!)
+    db.prepare("UPDATE products SET image = REPLACE(image, '.png', '.webp') WHERE image LIKE '%.png' AND image NOT LIKE '/images/uploads/%'").run();
   } catch (err) {
     console.error('Error syncing Gia special products:', err);
   }
