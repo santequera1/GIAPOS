@@ -50,7 +50,7 @@ export const api = {
   },
   addProduct: (data: any) => request<any>('/products', { method: 'POST', body: JSON.stringify(data) }),
   updateProduct: (id: number, data: any) => request<any>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  updateProductFormatConfig: (id: number, data: { formatKey: string; enabled?: boolean; image?: string | null }) =>
+  updateProductFormatConfig: (id: number, data: { formatKey: string; enabled?: boolean; image?: string | null; price?: number | null; price2?: number | null }) =>
     request<any>(`/products/${id}/format-config`, { method: 'PATCH', body: JSON.stringify(data) }),
   syncGelatoSizes: (sizes: any[]) => request<{ success: boolean; count: number; products: any[] }>('/products/sync-gelato-sizes', { method: 'POST', body: JSON.stringify({ sizes }) }),
   toggleAvailability: (id: number) => request<any>(`/products/${id}/availability`, { method: 'PATCH' }),

@@ -22,6 +22,7 @@ import {
   Tag,
   Pencil,
   RotateCcw,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useStore, type OrderItem, type PaymentMethod, type Product, type PaymentSplit } from '@/store/useStore';
 import { formatPrice } from '@/lib/format';
@@ -30,12 +31,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { PrintModal } from '@/components/PrintModal';
 import { CheckoutModal } from '@/components/CheckoutModal';
+import { MediaManagerModal } from '@/components/MediaManagerModal';
 import { printThermal, generateSalesTicketHtml } from '@/lib/thermalPrint';
 import {
+  GELATO_FORMAT_GROUPS,
   posFormatToKey,
   isFlavorEnabledInFormat,
   getFlavorFormatImage,
+  getFormatDisplayPrice,
+  buildDefaultFormatConfig,
   isGelatoProduct,
+  type GelatoFormatKey,
 } from '@/lib/gelatoFormats';
 
 export interface GelatoFormat {
@@ -98,6 +104,11 @@ export const POSPage: React.FC = () => {
     addOrder,
     currentShift,
     toggleProductAvailability,
+    addProduct,
+    updateProduct,
+    updateProductFormatConfig,
+    deleteProduct,
+    handleProductUpdated,
     initialize,
   } = useStore();
 
@@ -348,6 +359,31 @@ export const POSPage: React.FC = () => {
   const [countdown, setCountdown] = useState<number>(3);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Inline POS Catalog Edit Mode (Edit / Quitar / Agregar right inside POS tabs)
+  const [editCatalogMode, setEditCatalogMode] = useState(false);
+  const [posEditModal, setPosEditModal] = useState<{
+    mode: 'edit' | 'create';
+    product?: Product;
+    isGelato: boolean;
+    categoryId: number;
+  } | null>(null);
+  const [posEditForm, setPosEditForm] = useState({
+    name: '',
+    price: '',
+    description: '',
+    image: '',
+    onlyThisFormat: true,
+  });
+  const [posMediaModal, setPosMediaModal] = useState<{
+    productId?: number;
+    productName: string;
+    currentImage: string;
+    formatKey?: GelatoFormatKey;
+    formatLabel?: string;
+    initialGroup?: string;
+    forForm?: boolean;
+  } | null>(null);
+
   // Totals Calculation with Discount
   const subtotal = useMemo(() => cart.reduce((acc, item) => acc + item.price * item.quantity, 0), [cart]);
 
@@ -394,11 +430,16 @@ export const POSPage: React.FC = () => {
     });
   }, [products]);
 
+  const activeFormatKey = useMemo(() => posFormatToKey(selectedFormat), [selectedFormat]);
+  const activeFormatGroupInfo = useMemo(
+    () => GELATO_FORMAT_GROUPS.find(g => g.key === activeFormatKey) || GELATO_FORMAT_GROUPS[0],
+    [activeFormatKey]
+  );
+
   // Visible gelato flavors for the currently selected format (Vaso 4oz, Vaso 6oz, Conos, Litro)
   const gelatoFlavors = useMemo(() => {
-    const formatKey = posFormatToKey(selectedFormat);
     return allGelatoFlavors.filter(p => {
-      if (!isFlavorEnabledInFormat(p, formatKey)) return false;
+      if (!isFlavorEnabledInFormat(p, activeFormatKey)) return false;
       if (searchQuery.trim()) {
         return (
           p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -407,7 +448,147 @@ export const POSPage: React.FC = () => {
       }
       return true;
     });
-  }, [allGelatoFlavors, selectedFormat, searchQuery]);
+  }, [allGelatoFlavors, activeFormatKey, searchQuery]);
+
+  // Gelato flavors hidden/removed from the currently selected format
+  const hiddenGelatoFlavors = useMemo(() => {
+    return allGelatoFlavors.filter(p => !isFlavorEnabledInFormat(p, activeFormatKey));
+  }, [allGelatoFlavors, activeFormatKey]);
+
+  // Inline POS Catalog Edit helpers
+  const openPosQuickEdit = (prod: Product, isGelato: boolean) => {
+    const fmtPrice = isGelato
+      ? getFormatDisplayPrice(prod, activeFormatKey, selectedFormat.scoops)
+      : prod.price;
+    const fmtImg = isGelato
+      ? getFlavorFormatImage(prod, activeFormatKey) || prod.image || ''
+      : prod.image || '';
+    setPosEditForm({
+      name: prod.name,
+      price: String(fmtPrice || selectedFormat.price),
+      description: prod.description || '',
+      image: fmtImg,
+      onlyThisFormat: false,
+    });
+    setPosEditModal({
+      mode: 'edit',
+      product: prod,
+      isGelato,
+      categoryId: prod.categoryId,
+    });
+  };
+
+  const openPosQuickCreate = (isGelato: boolean, categoryId: number) => {
+    setPosEditForm({
+      name: '',
+      price: isGelato ? String(selectedFormat.price) : '',
+      description: '',
+      image: '',
+      onlyThisFormat: true,
+    });
+    setPosEditModal({
+      mode: 'create',
+      isGelato,
+      categoryId,
+    });
+  };
+
+  const handleQuickRemoveFromFormat = (flavor: Product) => {
+    updateProductFormatConfig(flavor.id, { formatKey: activeFormatKey, enabled: false });
+    toast.success(`"${flavor.name}" quitado de ${activeFormatGroupInfo.shortLabel} (se mantiene en los demás formatos)`);
+  };
+
+  const handleSavePosQuickEdit = () => {
+    if (!posEditModal) return;
+    const trimmedName = posEditForm.name.trim();
+    const numericPrice = Number(posEditForm.price) || 0;
+    if (!trimmedName || numericPrice <= 0) {
+      toast.error('Ingresa un nombre y precio válido');
+      return;
+    }
+
+    if (posEditModal.mode === 'create') {
+      if (posEditModal.isGelato) {
+        const formatConfig = buildDefaultFormatConfig(posEditForm.onlyThisFormat ? activeFormatKey : null);
+        const entry = formatConfig[activeFormatKey] || { enabled: true };
+        formatConfig[activeFormatKey] = {
+          ...entry,
+          enabled: true,
+          image: posEditForm.image || null,
+          ...(activeFormatKey === 'cono' && selectedFormat.scoops === 2
+            ? { price2: numericPrice }
+            : { price: numericPrice }),
+        };
+        const sizes = [
+          { name: 'Pequeño (1 sabor)', price: selectedFormat.sizeKey === 'small' ? numericPrice : standardSmallPrice },
+          { name: 'Grande (2 sabores)', price: selectedFormat.sizeKey === 'large' ? numericPrice : standardLargePrice },
+          { name: 'Litro (2 sabores)', price: selectedFormat.sizeKey === 'litro' ? numericPrice : standardLitroPrice },
+        ];
+        addProduct({
+          name: trimmedName,
+          categoryId: posEditModal.categoryId || 1,
+          price: numericPrice,
+          available: true,
+          image: posEditForm.image || null,
+          description: posEditForm.description.trim() || 'Gelato artesanal',
+          sizes,
+          sortOrder: 0,
+          formatConfig,
+        });
+        toast.success(
+          posEditForm.onlyThisFormat
+            ? `"${trimmedName}" agregado en ${activeFormatGroupInfo.shortLabel}`
+            : `"${trimmedName}" agregado en todos los formatos`
+        );
+      } else {
+        addProduct({
+          name: trimmedName,
+          categoryId: posEditModal.categoryId,
+          price: numericPrice,
+          available: true,
+          image: posEditForm.image || null,
+          description: posEditForm.description.trim() || 'Producto Gia',
+          sizes: null,
+          sortOrder: 0,
+        });
+        toast.success(`"${trimmedName}" agregado correctamente`);
+      }
+    } else if (posEditModal.product) {
+      const prod = posEditModal.product;
+      if (posEditModal.isGelato) {
+        const prevConfig = prod.formatConfig || {};
+        const prevEntry = prevConfig[activeFormatKey] || { enabled: true };
+        const nextConfig = {
+          ...prevConfig,
+          [activeFormatKey]: {
+            ...prevEntry,
+            enabled: prevEntry.enabled !== false,
+            image: posEditForm.image || prevEntry.image || null,
+            ...(activeFormatKey === 'cono' && selectedFormat.scoops === 2
+              ? { price2: numericPrice }
+              : { price: numericPrice }),
+          },
+        };
+        updateProduct(prod.id, {
+          name: trimmedName,
+          description: posEditForm.description.trim(),
+          ...(activeFormatKey === 'vaso_6oz' && posEditForm.image ? { image: posEditForm.image } : {}),
+          formatConfig: nextConfig,
+        });
+        toast.success(`"${trimmedName}" actualizado en ${selectedFormat.name}`);
+      } else {
+        updateProduct(prod.id, {
+          name: trimmedName,
+          price: numericPrice,
+          description: posEditForm.description.trim(),
+          image: posEditForm.image || prod.image,
+        });
+        toast.success(`"${trimmedName}" actualizado`);
+      }
+    }
+
+    setPosEditModal(null);
+  };
 
   const otherProducts = useMemo(() => {
     if (typeof catalogTab !== 'number') return [];
@@ -468,28 +649,37 @@ export const POSPage: React.FC = () => {
     setShowDiscountInput(false);
   };
 
-  // Gelato dynamic pricing helper (reads live sizes & prices directly from products)
+  // Gelato dynamic pricing helper (checks per-format price override first, then sizes & prices)
   const getGelatoItemPrice = useCallback((format: GelatoFormat, f1: Product, f2?: Product | null) => {
-    const getFlavorScoopPrice = (p: Product, sizeKey: 'small' | 'large' | 'litro') => {
+    const formatKey = posFormatToKey(format);
+
+    const getFlavorFormatPrice = (p: Product, sizeKey: 'small' | 'large' | 'litro') => {
+      const entry = p.formatConfig?.[formatKey];
+      if (formatKey === 'cono' && format.scoops === 2 && entry?.price2 && entry.price2 > 0) {
+        return entry.price2;
+      }
+      if (entry?.price && entry.price > 0 && !(formatKey === 'cono' && format.scoops === 2)) {
+        return entry.price;
+      }
       const fallback = sizeKey === 'small' ? standardSmallPrice : sizeKey === 'large' ? standardLargePrice : standardLitroPrice;
       return getProductPriceForSize(p, sizeKey, fallback);
     };
 
     if (format.scoops === 1) {
-      return getFlavorScoopPrice(f1, 'small');
+      return getFlavorFormatPrice(f1, 'small');
     }
 
     if (format.id === 'litro' || format.container === 'Familiar') {
-      const p1 = getFlavorScoopPrice(f1, 'litro');
+      const p1 = getFlavorFormatPrice(f1, 'litro');
       if (!f2 || f1.id === f2.id) return p1;
-      const p2 = getFlavorScoopPrice(f2, 'litro');
+      const p2 = getFlavorFormatPrice(f2, 'litro');
       return Math.round(p1 / 2 + p2 / 2);
     }
 
     // 2 Scoops formats (Vaso 6 oz / Cono 2 Sabores)
-    const p1 = getFlavorScoopPrice(f1, 'large');
+    const p1 = getFlavorFormatPrice(f1, 'large');
     if (!f2 || f1.id === f2.id) return p1;
-    const p2 = getFlavorScoopPrice(f2, 'large');
+    const p2 = getFlavorFormatPrice(f2, 'large');
     return Math.round(p1 / 2 + p2 / 2);
   }, [standardSmallPrice, standardLargePrice, standardLitroPrice, getProductPriceForSize]);
 
@@ -897,10 +1087,10 @@ export const POSPage: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-3 lg:p-4">
           {catalogTab === 'gelato' && (
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-xs font-bold tracking-wider uppercase text-[#897863]">
-                    Sabores Gia Gelatería ({gelatoFlavors.length} disponibles)
+                    Sabores Gia Gelatería ({gelatoFlavors.length})
                   </span>
                   <button
                     onClick={handleRefreshCatalog}
@@ -911,8 +1101,32 @@ export const POSPage: React.FC = () => {
                     <RotateCcw size={12} className={cn(isRefreshingCatalog && "animate-spin")} />
                     <span>Actualizar</span>
                   </button>
+                  <button
+                    onClick={() => {
+                      setEditCatalogMode(m => !m);
+                      setFirstFlavor(null);
+                    }}
+                    className={cn(
+                      "p-1 px-2.5 text-[11px] rounded-lg font-bold flex items-center gap-1 shadow-sm transition-all border",
+                      editCatalogMode
+                        ? "bg-amber-500 text-white border-amber-600 hover:bg-amber-600"
+                        : "bg-white border-[#364266]/20 hover:bg-[#FAF8EA] text-[#364266]"
+                    )}
+                    title="Activar botones de Editar, Cambiar Foto, Quitar o Agregar en este formato"
+                  >
+                    <Pencil size={11} />
+                    <span>{editCatalogMode ? '✓ Terminar Edición' : 'Editar / Quitar'}</span>
+                  </button>
+                  <button
+                    onClick={() => openPosQuickCreate(true, 1)}
+                    className="p-1 px-2.5 text-[11px] rounded-lg bg-[#364266] text-[#FEF3DE] hover:bg-[#242D49] font-bold flex items-center gap-1 shadow-sm transition-all"
+                    title={`Agregar un nuevo sabor directamente en ${selectedFormat.name}`}
+                  >
+                    <Plus size={12} />
+                    <span>Agregar en {activeFormatGroupInfo.shortLabel}</span>
+                  </button>
                 </div>
-                <div className="relative w-48 lg:w-64">
+                <div className="relative w-44 lg:w-56">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#897863]" />
                   <input
                     type="text"
@@ -923,6 +1137,20 @@ export const POSPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {editCatalogMode && (
+                <div className="mb-3 px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex items-center justify-between gap-2 text-xs shadow-xs">
+                  <span>
+                    <strong>Modo Edición ({selectedFormat.name}):</strong> Edita nombre/precio/foto o quita sabores solo de <strong>{activeFormatGroupInfo.shortLabel}</strong> sin borrarlos de los demás formatos.
+                  </span>
+                  <button
+                    onClick={() => setEditCatalogMode(false)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[11px] hover:bg-amber-700 shrink-0"
+                  >
+                    Listo
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-2 lg:gap-2.5">
                 {gelatoFlavors.map(flavor => {
@@ -935,20 +1163,29 @@ export const POSPage: React.FC = () => {
                   const isSinAzucar = flavor.name.toLowerCase().includes('sin azúcar');
                   const isQuesoBocadillo = flavor.name.toLowerCase().includes('queso') && flavor.name.toLowerCase().includes('bocadillo');
                   const isAmarenas = flavor.name.toLowerCase().includes('amarena');
+                  const cardPrice = getGelatoItemPrice(selectedFormat, flavor, flavor);
+                  const hasCustomPrice = cardPrice !== selectedFormat.price;
 
                   return (
                     <div
                       key={flavor.id}
-                      onClick={() => handleFlavorClick(flavor)}
+                      onClick={() => {
+                        if (editCatalogMode) {
+                          openPosQuickEdit(flavor, true);
+                        } else {
+                          handleFlavorClick(flavor);
+                        }
+                      }}
                       className={cn(
                         'relative flex flex-col justify-between p-3 rounded-2xl cursor-pointer transition-all duration-200 select-none shadow-sm',
-                        flavor.available
+                        flavor.available || editCatalogMode
                           ? 'hover:shadow-md hover:scale-[1.02] active:scale-[0.98]'
                           : 'opacity-50 grayscale cursor-not-allowed',
+                        editCatalogMode && 'ring-2 ring-amber-400/70',
                         isWhiteCard && 'bg-white border border-[#364266]/15 hover:border-[#C6BF81]',
                         !isWhiteCard && isQuesoBocadillo && 'border-2 border-[#B9382F]/40 bg-[#FFF5F2]',
                         !isWhiteCard && isAmarenas && 'border-2 border-[#8B1E3F]/40 bg-[#FDF2F4]',
-                        isFirstSelected && 'ring-4 ring-[#364266] shadow-lg scale-[1.03]'
+                        isFirstSelected && !editCatalogMode && 'ring-4 ring-[#364266] shadow-lg scale-[1.03]'
                       )}
                       style={{ backgroundColor: isWhiteCard ? '#FFFFFF' : (isQuesoBocadillo ? '#FFF5F2' : isAmarenas ? '#FDF2F4' : bgColor) }}
                     >
@@ -994,8 +1231,8 @@ export const POSPage: React.FC = () => {
                         );
                       })()}
 
-                      {/* Presentation format badge */}
-                      <div className="mb-1">
+                      {/* Presentation format badge + price pill */}
+                      <div className="mb-1 flex items-center justify-between gap-1 flex-wrap">
                         <span className={cn(
                           "px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1",
                           selectedFormat.container === 'Cono'
@@ -1007,6 +1244,16 @@ export const POSPage: React.FC = () => {
                           <span>{selectedFormat.emoji}</span>
                           <span>{selectedFormat.name}</span>
                         </span>
+                        {(editCatalogMode || hasCustomPrice) && (
+                          <span className={cn(
+                            "px-1.5 py-0.5 rounded-md text-[10px] font-extrabold",
+                            hasCustomPrice
+                              ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                              : "bg-gray-100 text-[#344268]"
+                          )}>
+                            {formatPrice(cardPrice)}
+                          </span>
+                        )}
                       </div>
 
                       {/* Details */}
@@ -1018,7 +1265,7 @@ export const POSPage: React.FC = () => {
                         </div>
                         {isSinAzucar && (
                           <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">
-                            🌿 Sin Azúcar ({formatPrice(flavor.price || standardSmallPrice)})
+                            🌿 Sin Azúcar ({formatPrice(cardPrice)})
                           </span>
                         )}
                         {isQuesoBocadillo && (
@@ -1036,7 +1283,50 @@ export const POSPage: React.FC = () => {
                         </p>
                       </div>
 
-                      {isFirstSelected && (
+                      {/* Inline Quick Actions when Edit Mode is ON */}
+                      {editCatalogMode && (
+                        <div
+                          className="mt-2.5 pt-2 border-t border-gray-200/80 flex items-center gap-1"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openPosQuickEdit(flavor, true)}
+                            className="flex-1 py-1 px-1.5 rounded-lg bg-[#364266] hover:bg-[#242D49] text-[#FEF3DE] text-[10px] font-bold flex items-center justify-center gap-0.5"
+                            title="Editar nombre, precio y foto en este formato"
+                          >
+                            <Pencil size={10} /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const currentImg = getFlavorDisplayImage(flavor, selectedFormat) || '';
+                              setPosMediaModal({
+                                productId: flavor.id,
+                                productName: flavor.name,
+                                currentImage: currentImg,
+                                formatKey: activeFormatKey,
+                                formatLabel: activeFormatGroupInfo.label,
+                                initialGroup: activeFormatGroupInfo.mediaGroup,
+                              });
+                            }}
+                            className="py-1 px-1.5 rounded-lg bg-[#FAF8EA] hover:bg-[#EFEAD4] text-[#364266] border border-[#C6BF81]/60 text-[10px] font-bold flex items-center justify-center gap-0.5"
+                            title={`Cambiar foto solo en ${activeFormatGroupInfo.shortLabel}`}
+                          >
+                            <ImageIcon size={10} /> Foto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickRemoveFromFormat(flavor)}
+                            className="py-1 px-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-bold flex items-center justify-center"
+                            title={`Quitar "${flavor.name}" solo de ${activeFormatGroupInfo.shortLabel}`}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      )}
+
+                      {isFirstSelected && !editCatalogMode && (
                         <div className="absolute inset-0 bg-[#364266]/20 rounded-2xl flex items-center justify-center">
                           <span className="bg-[#364266] text-[#FEF3DE] px-3 py-1 rounded-full text-xs font-bold shadow-lg">
                             ✓ 1er Sabor
@@ -1047,19 +1337,95 @@ export const POSPage: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Hidden flavors in this format (shown in Edit Mode so user can restore or delete permanently) */}
+              {editCatalogMode && hiddenGelatoFlavors.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-dashed border-[#364266]/20">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#897863] mb-2">
+                    Quitados de {activeFormatGroupInfo.shortLabel} ({hiddenGelatoFlavors.length}) — Toca para volver a activar:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {hiddenGelatoFlavors.map(f => (
+                      <div
+                        key={f.id}
+                        className="flex items-center gap-1.5 bg-white border border-dashed border-gray-300 rounded-xl px-2.5 py-1.5 text-xs shadow-xs"
+                      >
+                        <span className="font-bold text-gray-600">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateProductFormatConfig(f.id, { formatKey: activeFormatKey, enabled: true });
+                            toast.success(`"${f.name}" reactivado en ${activeFormatGroupInfo.shortLabel}`);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                        >
+                          + Activar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar "${f.name}" permanentemente de TODOS los formatos?`)) {
+                              deleteProduct(f.id);
+                              toast.success(`"${f.name}" eliminado permanentemente`);
+                            }
+                          }}
+                          className="p-1 rounded-md text-red-500 hover:bg-red-50"
+                          title="Eliminar permanentemente de todo el sistema"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* Other Categories Grid (Affogatos, Bebidas, Toppings) */}
           {typeof catalogTab === 'number' && (
             <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold tracking-wider uppercase text-[#897863]">
+                    {categories.find(c => c.id === catalogTab)?.name || 'Productos'} ({otherProducts.length})
+                  </span>
+                  <button
+                    onClick={() => setEditCatalogMode(m => !m)}
+                    className={cn(
+                      "p-1 px-2.5 text-[11px] rounded-lg font-bold flex items-center gap-1 shadow-sm transition-all border",
+                      editCatalogMode
+                        ? "bg-amber-500 text-white border-amber-600 hover:bg-amber-600"
+                        : "bg-white border-[#364266]/20 hover:bg-[#FAF8EA] text-[#364266]"
+                    )}
+                  >
+                    <Pencil size={11} />
+                    <span>{editCatalogMode ? '✓ Terminar Edición' : 'Editar / Eliminar'}</span>
+                  </button>
+                  <button
+                    onClick={() => openPosQuickCreate(false, catalogTab)}
+                    className="p-1 px-2.5 text-[11px] rounded-lg bg-[#364266] text-[#FEF3DE] hover:bg-[#242D49] font-bold flex items-center gap-1 shadow-sm transition-all"
+                  >
+                    <Plus size={12} />
+                    <span>Agregar</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-2.5">
                 {otherProducts.map(prod => (
                   <div
                     key={prod.id}
-                    onClick={() => handleAddOtherProduct(prod)}
+                    onClick={() => {
+                      if (editCatalogMode) {
+                        openPosQuickEdit(prod, false);
+                      } else {
+                        handleAddOtherProduct(prod);
+                      }
+                    }}
                     className={cn(
                       'p-3.5 rounded-2xl bg-white border border-[#364266]/10 hover:border-[#C6BF81] hover:shadow-md cursor-pointer transition-all flex flex-col justify-between shadow-sm group',
+                      editCatalogMode && 'ring-2 ring-amber-400/70',
                       !prod.available && 'opacity-50 grayscale'
                     )}
                   >
@@ -1091,12 +1457,53 @@ export const POSPage: React.FC = () => {
                       <p className="font-sans text-xs text-[#897863] not-italic my-1 line-clamp-2">{prod.description || 'Producto Gia'}</p>
                     </div>
 
-                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                      <span className="font-sans font-bold text-sm lg:text-base text-[#344268]">{formatPrice(prod.price)}</span>
-                      <span className="w-7 h-7 lg:w-8 lg:h-8 rounded-full bg-[#364266] text-[#FEF3DE] flex items-center justify-center text-sm font-bold shadow-sm group-hover:scale-105 transition-transform">
-                        +
-                      </span>
-                    </div>
+                    {editCatalogMode ? (
+                      <div
+                        className="mt-2 pt-2 border-t border-gray-100 flex items-center gap-1"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openPosQuickEdit(prod, false)}
+                          className="flex-1 py-1 px-1.5 rounded-lg bg-[#364266] text-[#FEF3DE] text-[10px] font-bold flex items-center justify-center gap-0.5"
+                        >
+                          <Pencil size={10} /> Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPosMediaModal({
+                              productId: prod.id,
+                              productName: prod.name,
+                              currentImage: prod.image || '',
+                              initialGroup: 'Bebidas & Toppings',
+                            })
+                          }
+                          className="py-1 px-1.5 rounded-lg bg-[#FAF8EA] text-[#364266] border border-[#C6BF81]/60 text-[10px] font-bold flex items-center justify-center gap-0.5"
+                        >
+                          <ImageIcon size={10} /> Foto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar "${prod.name}"?`)) {
+                              deleteProduct(prod.id);
+                              toast.success(`"${prod.name}" eliminado`);
+                            }
+                          }}
+                          className="py-1 px-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-[10px] font-bold"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+                        <span className="font-sans font-bold text-sm lg:text-base text-[#344268]">{formatPrice(prod.price)}</span>
+                        <span className="w-7 h-7 lg:w-8 lg:h-8 rounded-full bg-[#364266] text-[#FEF3DE] flex items-center justify-center text-sm font-bold shadow-sm group-hover:scale-105 transition-transform">
+                          +
+                        </span>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1754,6 +2161,198 @@ export const POSPage: React.FC = () => {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Inline POS Quick Edit / Quick Create Modal */}
+      <AnimatePresence>
+        {posEditModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 font-sans"
+            onClick={() => setPosEditModal(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-[#364266]/10 space-y-4"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+                <div>
+                  <h3 className="font-bold text-base text-[#364266]">
+                    {posEditModal.mode === 'create'
+                      ? posEditModal.isGelato
+                        ? `Agregar en ${selectedFormat.name}`
+                        : 'Agregar Producto'
+                      : posEditModal.isGelato
+                      ? `Editar en ${selectedFormat.name}`
+                      : 'Editar Producto'}
+                  </h3>
+                  {posEditModal.isGelato && (
+                    <p className="text-[11px] text-[#897863]">
+                      La foto y el precio se aplican directamente a <strong>{selectedFormat.name}</strong>
+                    </p>
+                  )}
+                </div>
+                <button
+                  onClick={() => setPosEditModal(null)}
+                  className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="font-bold text-[#364266] mb-1 block">Nombre</label>
+                  <input
+                    value={posEditForm.name}
+                    onChange={e => setPosEditForm(prev => ({ ...prev, name: e.target.value }))}
+                    placeholder="Ej. Brownie, Crispeta, Pistacho..."
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold outline-none focus:ring-2 focus:ring-[#364266]"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold text-[#364266] mb-1 block">
+                    {posEditModal.isGelato ? `Precio en ${selectedFormat.name} (COP)` : 'Precio (COP)'}
+                  </label>
+                  <input
+                    type="number"
+                    value={posEditForm.price}
+                    onChange={e => setPosEditForm(prev => ({ ...prev, price: e.target.value }))}
+                    placeholder="16000"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base font-bold text-[#344268] outline-none focus:ring-2 focus:ring-[#364266]"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold text-[#364266] mb-1 block">Descripción (Opcional)</label>
+                  <input
+                    value={posEditForm.description}
+                    onChange={e => setPosEditForm(prev => ({ ...prev, description: e.target.value }))}
+                    placeholder="Ej. Gelato artesanal cremoso"
+                    className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-xs outline-none focus:ring-2 focus:ring-[#364266]"
+                  />
+                </div>
+
+                {/* Image picker */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-[#364266]">
+                      {posEditModal.isGelato ? `Foto en ${activeFormatGroupInfo.shortLabel}` : 'Foto del Producto'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPosMediaModal({
+                          productName: posEditForm.name || 'Nuevo producto',
+                          currentImage: posEditForm.image,
+                          formatKey: posEditModal.isGelato ? activeFormatKey : undefined,
+                          formatLabel: posEditModal.isGelato ? activeFormatGroupInfo.label : undefined,
+                          initialGroup: posEditModal.isGelato ? activeFormatGroupInfo.mediaGroup : 'Bebidas & Toppings',
+                          forForm: true,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#364266] text-[#FEF3DE] hover:bg-[#242D49] text-[11px] font-bold flex items-center gap-1 shadow-xs"
+                    >
+                      <ImageIcon size={12} /> Elegir / Subir Foto
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-3 p-2 rounded-xl bg-[#FAF8EA]/70 border border-[#C6BF81]/40">
+                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+                      {posEditForm.image ? (
+                        <img src={posEditForm.image} alt="Vista previa" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-2xl">{posEditModal.isGelato ? selectedFormat.emoji : '🍨'}</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#6B5E4F] leading-snug">
+                      {posEditForm.image
+                        ? 'Foto lista. Puedes cambiarla o subir otra cuando quieras.'
+                        : 'Toca "Elegir / Subir Foto" para escoger de la galería o subir desde tu computador.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* When creating a new gelato from POS, default to ONLY this format */}
+                {posEditModal.mode === 'create' && posEditModal.isGelato && (
+                  <div className="p-2.5 rounded-xl bg-[#FAF8EA] border border-[#C6BF81]/60 flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="pos-only-this-format"
+                      checked={posEditForm.onlyThisFormat}
+                      onChange={e => setPosEditForm(prev => ({ ...prev, onlyThisFormat: e.target.checked }))}
+                      className="rounded border-[#364266]/30 text-[#364266] focus:ring-[#364266]"
+                    />
+                    <label htmlFor="pos-only-this-format" className="text-[11px] font-bold text-[#364266] cursor-pointer leading-tight">
+                      Mostrar solo en <strong>{activeFormatGroupInfo.shortLabel}</strong> (evita que salga duplicado en los otros formatos)
+                    </label>
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2 border-t border-gray-100">
+                  {posEditModal.mode === 'edit' && posEditModal.product && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prod = posEditModal.product!;
+                        if (posEditModal.isGelato) {
+                          handleQuickRemoveFromFormat(prod);
+                          setPosEditModal(null);
+                        } else if (window.confirm(`¿Eliminar "${prod.name}"?`)) {
+                          deleteProduct(prod.id);
+                          toast.success(`"${prod.name}" eliminado`);
+                          setPosEditModal(null);
+                        }
+                      }}
+                      className="px-3 py-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold flex items-center gap-1"
+                    >
+                      <Trash2 size={13} /> {posEditModal.isGelato ? `Quitar de ${activeFormatGroupInfo.shortLabel}` : 'Eliminar'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSavePosQuickEdit}
+                    className="flex-1 py-2.5 rounded-xl bg-[#364266] hover:bg-[#242D49] text-[#FEF3DE] font-bold text-sm shadow-md"
+                  >
+                    {posEditModal.mode === 'create' ? 'Crear y Agregar' : 'Guardar Cambios'}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Media Manager Modal for direct photo selection inside POS */}
+      <MediaManagerModal
+        isOpen={!!posMediaModal}
+        onClose={() => setPosMediaModal(null)}
+        currentImageUrl={posMediaModal?.currentImage}
+        productName={posMediaModal?.productName}
+        productId={posMediaModal?.forForm ? undefined : posMediaModal?.productId}
+        formatKey={posMediaModal?.formatKey}
+        formatLabel={posMediaModal?.formatLabel}
+        initialGroup={posMediaModal?.initialGroup}
+        onSelectImage={url => {
+          if (posMediaModal?.forForm) {
+            setPosEditForm(prev => ({ ...prev, image: url }));
+          }
+        }}
+        onImageSavedToProduct={(productId, newImageUrl, updatedProduct) => {
+          if (updatedProduct && updatedProduct.id) {
+            handleProductUpdated(updatedProduct);
+          } else if (posMediaModal?.formatKey) {
+            updateProductFormatConfig(productId, {
+              formatKey: posMediaModal.formatKey,
+              image: newImageUrl,
+            });
+          } else {
+            updateProduct(productId, { image: newImageUrl });
+          }
+        }}
+      />
 
       {/* Post-Payment Print Modal */}
       <PrintModal

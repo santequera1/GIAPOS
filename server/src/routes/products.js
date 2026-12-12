@@ -158,7 +158,7 @@ router.put('/:id', requireRole('admin', 'cashier'), (req, res) => {
 });
 
 router.patch('/:id/format-config', requireRole('admin', 'cashier'), (req, res) => {
-  const { formatKey, enabled, image } = req.body;
+  const { formatKey, enabled, image, price, price2 } = req.body;
   const validKeys = ['vaso_4oz', 'vaso_6oz', 'cono', 'litro'];
   if (!formatKey || !validKeys.includes(formatKey)) {
     return res.status(400).json({ error: 'formatKey inválido (vaso_4oz, vaso_6oz, cono, litro)' });
@@ -174,6 +174,8 @@ router.patch('/:id/format-config', requireRole('admin', 'cashier'), (req, res) =
     ...prevEntry,
     ...(enabled !== undefined ? { enabled: !!enabled } : {}),
     ...(image !== undefined ? { image } : {}),
+    ...(price !== undefined ? { price: price === null ? null : Number(price) } : {}),
+    ...(price2 !== undefined ? { price2: price2 === null ? null : Number(price2) } : {}),
   };
   const nextConfig = {
     ...currentConfig,

@@ -185,7 +185,7 @@ interface AppState {
   // Products
   addProduct: (product: Omit<Product, 'id'>) => void;
   updateProduct: (id: number, data: Partial<Product>) => void;
-  updateProductFormatConfig: (id: number, data: { formatKey: GelatoFormatKey; enabled?: boolean; image?: string | null }) => void;
+  updateProductFormatConfig: (id: number, data: { formatKey: GelatoFormatKey; enabled?: boolean; image?: string | null; price?: number | null; price2?: number | null }) => void;
   deleteProduct: (id: number) => void;
   toggleProductAvailability: (id: number) => void;
 
@@ -479,6 +479,8 @@ export const useStore = create<AppState>((set, get) => ({
             ...prevEntry,
             ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
             ...(data.image !== undefined ? { image: data.image } : {}),
+            ...(data.price !== undefined ? { price: data.price } : {}),
+            ...(data.price2 !== undefined ? { price2: data.price2 } : {}),
           },
         };
         return {

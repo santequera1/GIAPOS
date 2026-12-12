@@ -3,6 +3,8 @@ export type GelatoFormatKey = 'vaso_4oz' | 'vaso_6oz' | 'cono' | 'litro';
 export interface FormatEntryConfig {
   enabled?: boolean;
   image?: string | null;
+  price?: number | null;
+  price2?: number | null;
 }
 
 export type ProductFormatConfig = Partial<Record<GelatoFormatKey, FormatEntryConfig>>;
@@ -125,22 +127,27 @@ export function getFlavorFormatImage(
 }
 
 export function getFormatDisplayPrice(
-  product: { price: number; sizes?: { name: string; price: number }[] | null },
-  formatKey: GelatoFormatKey
+  product: { price: number; sizes?: { name: string; price: number }[] | null; formatConfig?: ProductFormatConfig | null },
+  formatKey: GelatoFormatKey,
+  scoops: number = 1
 ): number {
+  const entry = product.formatConfig?.[formatKey];
+  if (formatKey === 'cono' && scoops === 2 && entry?.price2 && entry.price2 > 0) {
+    return entry.price2;
+  }
+  if (entry?.price && entry.price > 0) {
+    return entry.price;
+  }
   const sizes = product.sizes;
   if (sizes && Array.isArray(sizes) && sizes.length > 0) {
-    if (formatKey === 'vaso_4oz') {
+    if (formatKey === 'vaso_4oz' || (formatKey === 'cono' && scoops === 1)) {
       const sz = sizes.find(s => /peque/i.test(s.name) || /1/i.test(s.name));
       if (sz?.price) return sz.price;
-    } else if (formatKey === 'vaso_6oz') {
+    } else if (formatKey === 'vaso_6oz' || (formatKey === 'cono' && scoops === 2)) {
       const sz = sizes.find(s => /gran/i.test(s.name) || /2/i.test(s.name));
       if (sz?.price) return sz.price;
     } else if (formatKey === 'litro') {
       const sz = sizes.find(s => /litro/i.test(s.name) || /1000/i.test(s.name) || /familiar/i.test(s.name));
-      if (sz?.price) return sz.price;
-    } else if (formatKey === 'cono') {
-      const sz = sizes.find(s => /peque/i.test(s.name) || /1/i.test(s.name));
       if (sz?.price) return sz.price;
     }
   }
